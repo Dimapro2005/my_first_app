@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -8,65 +10,224 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-final FlutterLocalNotificationsPlugin _notifications =
-    FlutterLocalNotificationsPlugin();
-const MethodChannel _nativeChannel = MethodChannel('manicure_app/dialer');
-
-Future<void> main() async {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  tz.initializeTimeZones();
-  try {
-    tz.setLocalLocation(tz.getLocation('Europe/Kyiv'));
-  } catch (_) {}
-  const initSettings = InitializationSettings(
-    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-  );
-  await _notifications.initialize(initSettings);
-  await NotificationService.requestAlarmPermissions();
+  await NotificationService.init();
   runApp(const ManicureApp());
 }
 
 enum AlarmMode {
-  exactTime('Ко времени записи', 0),
-  before20Min('За 20 минут', 20),
-  before10Min('За 10 минут', 10),
-  customTime('Своё время', null);
+  before20Min('За 20 мин'),
+  before30Min('За 30 мин'),
+  before1Hour('За 1 час'),
+  atStartTime('В момент записи'),
+  customTime('Своё время');
 
   final String label;
-  final int? minutesBefore;
-  const AlarmMode(this.label, this.minutesBefore);
+  const AlarmMode(this.label);
+
+  static AlarmMode fromName(String? raw) {
+    return AlarmMode.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => AlarmMode.before20Min,
+    );
+  }
 }
 
 enum ArchiveStatus {
   completed('Выполнено'),
-  deletedManual('Удалена вручную'),
+  deletedManual('Удалено в архив'),
   noShow('Клиент не пришёл');
 
   final String label;
   const ArchiveStatus(this.label);
+
+  static ArchiveStatus fromName(String? raw) {
+    return ArchiveStatus.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => ArchiveStatus.completed,
+    );
+  }
+}
+
+class BookingItem {
+  final String id;
+  final DateTime dateTime;
+  final String clientName;
+  final String phone;
+  final String clientInfo;
+  final String treatmentNote;
+  final double fullPrice;
+  final double masterAmount;
+  final bool alarmEnabled;
+  final AlarmMode alarmMode;
+  final DateTime? customAlarmTime;
+  final bool alarmFired;
+  final bool isArchived;
+  final ArchiveStatus archiveStatus;
+  final bool paidToBalance;
+
+  const BookingItem({
+    required this.id,
+    required this.dateTime,
+    required this.clientName,
+    this.phone = '',
+    this.clientInfo = '',
+    this.treatmentNote = '',
+    required this.fullPrice,
+    required this.masterAmount,
+    this.alarmEnabled = false,
+    this.alarmMode = AlarmMode.before20Min,
+    this.customAlarmTime,
+    this.alarmFired = false,
+    this.isArchived = false,
+    this.archiveStatus = ArchiveStatus.completed,
+    this.paidToBalance = false,
+  });
+
+  DateTime? get effectiveAlarmTime {
+    if (!alarmEnabled) return null;
+    switch (alarmMode) {
+      case AlarmMode.before20Min:
+        return dateTime.subtract(const Duration(minutes: 20));
+      case AlarmMode.before30Min:
+        return dateTime.subtract(const Duration(minutes: 30));
+      case AlarmMode.before1Hour:
+        return dateTime.subtract(const Duration(hours: 1));
+      case AlarmMode.atStartTime:
+        return dateTime;
+      case AlarmMode.customTime:
+        return customAlarmTime ?? dateTime.subtract(const Duration(minutes: 20));
+    }
+  }
+
+  BookingItem copyWith({
+    String? id,
+    DateTime? dateTime,
+    String? clientName,
+    String? phone,
+    String? clientInfo,
+    String? treatmentNote,
+    double? fullPrice,
+    double? masterAmount,
+    bool? alarmEnabled,
+    AlarmMode? alarmMode,
+    DateTime? customAlarmTime,
+    bool? alarmFired,
+    bool? isArchived,
+    ArchiveStatus? archiveStatus,
+    bool? paidToBalance,
+  }) {
+    return BookingItem(
+      id: id ?? this.id,
+      dateTime: dateTime ?? this.dateTime,
+      clientName: clientName ?? this.clientName,
+      phone: phone ?? this.phone,
+      clientInfo: clientInfo ?? this.clientInfo,
+      treatmentNote: treatmentNote ?? this.treatmentNote,
+      fullPrice: fullPrice ?? this.fullPrice,
+      masterAmount: masterAmount ?? this.masterAmount,
+      alarmEnabled: alarmEnabled ?? this.alarmEnabled,
+      alarmMode: alarmMode ?? this.alarmMode,
+      customAlarmTime: customAlarmTime ?? this.customAlarmTime,
+      alarmFired: alarmFired ?? this.alarmFired,
+      isArchived: isArchived ?? this.isArchived,
+      archiveStatus: archiveStatus ?? this.archiveStatus,
+      paidToBalance: paidToBalance ?? this.paidToBalance,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'dateTime': dateTime.toIso8601String(),
+        'clientName': clientName,
+        'phone': phone,
+        'clientInfo': clientInfo,
+        'treatmentNote': treatmentNote,
+        'fullPrice': fullPrice,
+        'masterAmount': masterAmount,
+        'alarmEnabled': alarmEnabled,
+        'alarmMode': alarmMode.name,
+        'customAlarmTime': customAlarmTime?.toIso8601String(),
+        'alarmFired': alarmFired,
+        'isArchived': isArchived,
+        'archiveStatus': archiveStatus.name,
+        'paidToBalance': paidToBalance,
+      };
+
+  factory BookingItem.fromJson(Map<String, dynamic> json) {
+    final full = (json['fullPrice'] as num?)?.toDouble() ?? 0.0;
+    final master = (json['masterAmount'] as num?)?.toDouble() ?? (full * 0.6);
+    return BookingItem(
+      id: (json['id'] as String?) ??
+          DateTime.now().microsecondsSinceEpoch.toString(),
+      dateTime: DateTime.tryParse((json['dateTime'] as String?) ?? '') ??
+          DateTime.now(),
+      clientName: (json['clientName'] as String?) ?? 'Клиент',
+      phone: (json['phone'] as String?) ?? '',
+      clientInfo: (json['clientInfo'] as String?) ?? '',
+      treatmentNote: (json['treatmentNote'] as String?) ?? '',
+      fullPrice: full,
+      masterAmount: master,
+      alarmEnabled: (json['alarmEnabled'] as bool?) ?? false,
+      alarmMode: AlarmMode.fromName(json['alarmMode'] as String?),
+      customAlarmTime: json['customAlarmTime'] != null
+          ? DateTime.tryParse(json['customAlarmTime'].toString())
+          : null,
+      alarmFired: (json['alarmFired'] as bool?) ?? false,
+      isArchived: (json['isArchived'] as bool?) ?? false,
+      archiveStatus: ArchiveStatus.fromName(json['archiveStatus'] as String?),
+      paidToBalance: (json['paidToBalance'] as bool?) ?? false,
+    );
+  }
+}
+
+class ClientProfile {
+  final String phoneKey;
+  final String displayName;
+  final String phone;
+  final String clientInfo;
+  final int visitsCount;
+  final double totalEarned;
+  final DateTime lastVisit;
+  final String lastNote;
+  final bool isBlocked;
+
+  const ClientProfile({
+    required this.phoneKey,
+    required this.displayName,
+    required this.phone,
+    this.clientInfo = '',
+    required this.visitsCount,
+    required this.totalEarned,
+    required this.lastVisit,
+    required this.lastNote,
+    required this.isBlocked,
+  });
 }
 
 class WalletPoint {
   final DateTime time;
   final double balance;
-  final String note;
+  final String label;
 
   const WalletPoint({
     required this.time,
     required this.balance,
-    this.note = '',
+    this.label = '',
   });
 
   Map<String, dynamic> toJson() => {
         'time': time.toIso8601String(),
         'balance': balance,
-        'note': note,
+        'label': label,
       };
 
   factory WalletPoint.fromJson(Map<String, dynamic> json) => WalletPoint(
-        time: DateTime.tryParse(json['time'] as String? ?? '') ?? DateTime.now(),
+        time: DateTime.tryParse((json['time'] as String?) ?? '') ??
+            DateTime.now(),
         balance: (json['balance'] as num?)?.toDouble() ?? 0.0,
-        note: json['note'] as String? ?? '',
+        label: (json['label'] as String?) ?? '',
       );
 }
 
@@ -74,9 +235,12 @@ class AppSettings {
   final double salonPercent;
   final bool darkMode;
 
-  const AppSettings({this.salonPercent = 40.0, this.darkMode = false});
+  const AppSettings({
+    this.salonPercent = 40.0,
+    this.darkMode = false,
+  });
 
-  double get masterFactor => (100.0 - salonPercent).clamp(0.0, 100.0) / 100.0;
+  double get masterFactor => ((100.0 - salonPercent).clamp(0.0, 100.0)) / 100.0;
 
   AppSettings copyWith({double? salonPercent, bool? darkMode}) => AppSettings(
         salonPercent: salonPercent ?? this.salonPercent,
@@ -88,237 +252,232 @@ class AppSettings {
         'darkMode': darkMode,
       };
 
-  factory AppSettings.fromJson(Map<String, dynamic>? json) {
-    if (json == null) return const AppSettings();
-    return AppSettings(
-      salonPercent: (json['salonPercent'] as num?)?.toDouble() ?? 40.0,
-      darkMode: json['darkMode'] as bool? ?? false,
-    );
-  }
-}
-
-class BookingItem {
-  final String id;
-  final DateTime dateTime;
-  final String clientName;
-  final String phone;
-  final String treatmentNote;
-  final double fullPrice;
-  final double masterAmount;
-  final bool alarmEnabled;
-  final AlarmMode alarmMode;
-  final DateTime? customAlarmTime;
-  final bool paidToBalance;
-  final bool isArchived;
-  final ArchiveStatus archiveStatus;
-  final bool alarmFired;
-
-  BookingItem({
-    required this.id,
-    required this.dateTime,
-    required this.clientName,
-    required this.phone,
-    this.treatmentNote = '',
-    required this.fullPrice,
-    required this.masterAmount,
-    required this.alarmEnabled,
-    this.alarmMode = AlarmMode.before20Min,
-    this.customAlarmTime,
-    this.paidToBalance = false,
-    this.isArchived = false,
-    this.archiveStatus = ArchiveStatus.completed,
-    this.alarmFired = false,
-  });
-
-  DateTime? get effectiveAlarmTime {
-    if (!alarmEnabled || isArchived) return null;
-    if (alarmMode == AlarmMode.customTime) return customAlarmTime;
-    return dateTime.subtract(Duration(minutes: alarmMode.minutesBefore ?? 0));
-  }
-
-  BookingItem copyWith({
-    String? id,
-    DateTime? dateTime,
-    String? clientName,
-    String? phone,
-    String? treatmentNote,
-    double? fullPrice,
-    double? masterAmount,
-    bool? alarmEnabled,
-    AlarmMode? alarmMode,
-    DateTime? customAlarmTime,
-    bool? paidToBalance,
-    bool? isArchived,
-    ArchiveStatus? archiveStatus,
-    bool? alarmFired,
-  }) {
-    return BookingItem(
-      id: id ?? this.id,
-      dateTime: dateTime ?? this.dateTime,
-      clientName: clientName ?? this.clientName,
-      phone: phone ?? this.phone,
-      treatmentNote: treatmentNote ?? this.treatmentNote,
-      fullPrice: fullPrice ?? this.fullPrice,
-      masterAmount: masterAmount ?? this.masterAmount,
-      alarmEnabled: alarmEnabled ?? this.alarmEnabled,
-      alarmMode: alarmMode ?? this.alarmMode,
-      customAlarmTime: customAlarmTime ?? this.customAlarmTime,
-      paidToBalance: paidToBalance ?? this.paidToBalance,
-      isArchived: isArchived ?? this.isArchived,
-      archiveStatus: archiveStatus ?? this.archiveStatus,
-      alarmFired: alarmFired ?? this.alarmFired,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'dateTime': dateTime.toIso8601String(),
-        'clientName': clientName,
-        'phone': phone,
-        'treatmentNote': treatmentNote,
-        'fullPrice': fullPrice,
-        'masterAmount': masterAmount,
-        'alarmEnabled': alarmEnabled,
-        'alarmMode': alarmMode.name,
-        'customAlarmTime': customAlarmTime?.toIso8601String(),
-        'paidToBalance': paidToBalance,
-        'isArchived': isArchived,
-        'archiveStatus': archiveStatus.name,
-        'alarmFired': alarmFired,
-      };
-
-  factory BookingItem.fromJson(Map<String, dynamic> json) => BookingItem(
-        id: json['id'] as String,
-        dateTime: DateTime.parse(json['dateTime'] as String),
-        clientName: json['clientName'] as String,
-        phone: json['phone'] as String? ?? '',
-        treatmentNote: json['treatmentNote'] as String? ?? '',
-        fullPrice: (json['fullPrice'] as num).toDouble(),
-        masterAmount: (json['masterAmount'] as num).toDouble(),
-        alarmEnabled: json['alarmEnabled'] as bool? ?? false,
-        alarmMode: AlarmMode.values.firstWhere(
-          (m) => m.name == json['alarmMode'],
-          orElse: () => AlarmMode.before20Min,
-        ),
-        customAlarmTime: json['customAlarmTime'] != null
-            ? DateTime.parse(json['customAlarmTime'] as String)
-            : null,
-        paidToBalance: json['paidToBalance'] as bool? ?? false,
-        isArchived: json['isArchived'] as bool? ?? false,
-        archiveStatus: ArchiveStatus.values.firstWhere(
-          (s) => s.name == json['archiveStatus'],
-          orElse: () => ArchiveStatus.completed,
-        ),
-        alarmFired: json['alarmFired'] as bool? ?? false,
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+        salonPercent: ((json['salonPercent'] as num?)?.toDouble() ?? 40.0)
+            .clamp(0.0, 90.0),
+        darkMode: (json['darkMode'] as bool?) ?? false,
       );
 }
 
-class ClientProfile {
-  final String phoneKey;
-  final String displayName;
-  final String phone;
-  final int visitsCount;
-  final double totalEarned;
-  final DateTime lastVisit;
-  final String lastNote;
-  final bool isBlocked;
+String normalizePhoneKey(String raw) => raw.replaceAll(RegExp(r'[^0-9]'), '');
 
-  const ClientProfile({
-    required this.phoneKey,
-    required this.displayName,
-    required this.phone,
-    required this.visitsCount,
-    required this.totalEarned,
-    required this.lastVisit,
-    required this.lastNote,
-    this.isBlocked = false,
-  });
+class PhoneHelper {
+  static const MethodChannel _channel = MethodChannel('manicure_app/native');
+
+  static Future<void> copyAndCall(BuildContext context, String phone) async {
+    final clean = phone.trim();
+    if (clean.isEmpty) return;
+
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          content: Text('Номер $clean скопирован'),
+        ),
+      );
+    }
+
+    try {
+      await _channel.invokeMethod('dialPhone', {'phone': clean});
+    } catch (_) {}
+  }
 }
 
-String normalizePhoneKey(String phone) =>
-    phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+class NotificationService {
+  static const MethodChannel _channel = MethodChannel('manicure_app/native');
+  static final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+  static bool _initialized = false;
+
+  static Future<void> init() async {
+    if (_initialized) return;
+    tz.initializeTimeZones();
+
+    const androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const darwinSettings = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
+
+    await _plugin.initialize(
+      const InitializationSettings(
+        android: androidSettings,
+        iOS: darwinSettings,
+      ),
+    );
+
+    final iosImpl = _plugin
+        .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin>();
+    await iosImpl?.requestPermissions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    _initialized = true;
+  }
+
+  static int _notificationIdFor(String bookingId) {
+    return bookingId.hashCode.abs() % 2000000000 + 100;
+  }
+
+  static Future<void> cancel(String bookingId) async {
+    try {
+      await _plugin.cancel(_notificationIdFor(bookingId));
+    } catch (_) {}
+  }
+
+  static Future<void> syncBooking(BookingItem item) async {
+    final notifId = _notificationIdFor(item.id);
+    try {
+      await _plugin.cancel(notifId);
+    } catch (_) {}
+
+    if (item.isArchived || !item.alarmEnabled) return;
+    final ringAt = item.effectiveAlarmTime;
+    if (ringAt == null || !ringAt.isAfter(DateTime.now())) return;
+
+    try {
+      final scheduled = tz.TZDateTime.from(ringAt, tz.local);
+      await _plugin.zonedSchedule(
+        notifId,
+        'Будильник • ${item.clientName}',
+        item.treatmentNote.isNotEmpty
+            ? '${item.treatmentNote} • Запись ${DateFormat('HH:mm').format(item.dateTime)}'
+            : 'Запись в ${DateFormat('HH:mm').format(item.dateTime)}',
+        scheduled,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'manicure_alarm_channel',
+            'Будильники записей',
+            channelDescription: 'Сигналы о предстоящих клиентах',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalDateTimeInterpretation:
+            UILocalDateTimeInterpretation.absoluteTime,
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> triggerAlarmNow(
+    BuildContext context, {
+    String title = 'Будильник записи',
+    String body = 'Проверка сигнала будильника',
+  }) async {
+    try {
+      await _channel.invokeMethod('playAlarmSound');
+    } catch (_) {}
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFF2D55),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              stopAlarmSound();
+              Navigator.pop(ctx);
+            },
+            child: const Text('Остановить сигнал'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Future<void> stopAlarmSound() async {
+    try {
+      await _channel.invokeMethod('stopAlarmSound');
+    } catch (_) {}
+  }
+}
 
 class AppStorage {
-  static const _bookingsKey = 'manicure_bookings_v6';
-  static const _walletKey = 'manicure_wallet_balance_v6';
-  static const _walletHistoryKey = 'manicure_wallet_history_v6';
-  static const _blockedKey = 'manicure_blocked_phones_v6';
-  static const _settingsKey = 'manicure_settings_v6';
+  static const _kBookings = 'manicure_bookings_v2';
+  static const _kWallet = 'manicure_wallet_v2';
+  static const _kHistory = 'manicure_wallet_history_v2';
+  static const _kSettings = 'manicure_settings_v2';
+  static const _kBlocked = 'manicure_blocked_phones_v2';
 
   static Future<List<BookingItem>> loadBookings() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_bookingsKey);
+    final raw = prefs.getString(_kBookings);
     if (raw == null || raw.isEmpty) return [];
-    final cutoff = DateTime.now().subtract(const Duration(days: 30));
-    final list = (jsonDecode(raw) as List<dynamic>)
-        .map((e) => BookingItem.fromJson(e as Map<String, dynamic>))
-        .where((item) => item.dateTime.isAfter(cutoff))
-        .toList();
-    await saveBookings(list);
-    return list;
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType>()
+          .map(BookingItem.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 
-  static Future<void> saveBookings(List<BookingItem> bookings) async {
+  static Future<void> saveBookings(List<BookingItem> items) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _bookingsKey,
-      jsonEncode(bookings.map((e) => e.toJson()).toList()),
+      _kBookings,
+      jsonEncode(items.map((e) => e.toJson()).toList()),
     );
   }
 
   static Future<double> loadWalletBalance() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_walletKey) ?? 0.0;
+    return prefs.getDouble(_kWallet) ?? 0.0;
   }
 
-  static Future<void> saveWalletBalance(double amount) async {
+  static Future<void> saveWalletBalance(double value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_walletKey, amount);
+    await prefs.setDouble(_kWallet, value);
   }
 
-  static Future<List<WalletPoint>> loadWalletHistory(double currentBalance) async {
+  static Future<List<WalletPoint>> loadWalletHistory() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_walletHistoryKey);
-    if (raw == null || raw.isEmpty) {
-      return [
-        WalletPoint(time: DateTime.now(), balance: currentBalance, note: 'Старт'),
-      ];
-    }
+    final raw = prefs.getString(_kHistory);
+    if (raw == null || raw.isEmpty) return [];
     try {
-      final list = (jsonDecode(raw) as List<dynamic>)
-          .map((e) => WalletPoint.fromJson(e as Map<String, dynamic>))
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType>()
+          .map(WalletPoint.fromJson)
           .toList();
-      return list.isEmpty
-          ? [WalletPoint(time: DateTime.now(), balance: currentBalance)]
-          : list;
     } catch (_) {
-      return [WalletPoint(time: DateTime.now(), balance: currentBalance)];
+      return [];
     }
   }
 
   static Future<void> saveWalletHistory(List<WalletPoint> points) async {
     final prefs = await SharedPreferences.getInstance();
-    final trimmed =
-        points.length > 40 ? points.sublist(points.length - 40) : points;
     await prefs.setString(
-      _walletHistoryKey,
-      jsonEncode(trimmed.map((e) => e.toJson()).toList()),
+      _kHistory,
+      jsonEncode(points.map((e) => e.toJson()).toList()),
     );
-  }
-
-  static Future<Set<String>> loadBlockedPhones() async {
-    final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList(_blockedKey) ?? []).toSet();
-  }
-
-  static Future<void> saveBlockedPhones(Set<String> phones) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_blockedKey, phones.toList());
   }
 
   static Future<AppSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_settingsKey);
+    final raw = prefs.getString(_kSettings);
     if (raw == null || raw.isEmpty) return const AppSettings();
     try {
       return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -329,166 +488,17 @@ class AppStorage {
 
   static Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
-  }
-}
-
-class PhoneHelper {
-  static Future<void> copyAndCall(BuildContext context, String phone) async {
-    final cleanPhone = phone.trim();
-    if (cleanPhone.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: cleanPhone));
-    bool openedDialer = false;
-    try {
-      final res = await _nativeChannel.invokeMethod<bool>(
-        'openDialer',
-        {'phone': cleanPhone},
-      );
-      openedDialer = res ?? false;
-    } catch (_) {}
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          openedDialer
-              ? 'Номер $cleanPhone скопирован, открываю звонок'
-              : 'Номер $cleanPhone скопирован',
-        ),
-      ),
-    );
-  }
-}
-
-class NotificationService {
-  static int _idFor(String id, int offset) =>
-      (id.hashCode & 0x7fffffff) % 100000 + offset;
-
-  static Future<void> requestAlarmPermissions() async {
-    try {
-      final androidImpl = _notifications
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      await androidImpl?.requestNotificationsPermission();
-      await androidImpl?.requestExactAlarmsPermission();
-    } catch (_) {}
+    await prefs.setString(_kSettings, jsonEncode(settings.toJson()));
   }
 
-  static Future<void> playAlarmSound() async {
-    try {
-      await _nativeChannel.invokeMethod<bool>('playAlarm');
-    } catch (_) {}
+  static Future<Set<String>> loadBlockedPhones() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_kBlocked) ?? []).toSet();
   }
 
-  static Future<void> stopAlarmSound() async {
-    try {
-      await _nativeChannel.invokeMethod<bool>('stopAlarm');
-    } catch (_) {}
-  }
-
-  static Future<void> triggerAlarmNow(
-    BuildContext context, {
-    String title = 'БУДИЛЬНИК • Маникюр',
-    String body = 'Пора готовиться к записи клиента!',
-  }) async {
-    await requestAlarmPermissions();
-    await playAlarmSound();
-    try {
-      await _notifications.show(
-        999001,
-        title,
-        body,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'manicure_alarm_sound_v2',
-            'Будильник записей',
-            importance: Importance.max,
-            priority: Priority.max,
-            playSound: true,
-            enableVibration: true,
-            fullScreenIntent: true,
-            category: AndroidNotificationCategory.alarm,
-            audioAttributesUsage: AudioAttributesUsage.alarm,
-          ),
-        ),
-      );
-    } catch (_) {}
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 8),
-        content: const Text('Сигнал будильника запущен!'),
-        action: SnackBarAction(label: 'Стоп', onPressed: stopAlarmSound),
-      ),
-    );
-  }
-
-  static Future<void> syncBooking(BookingItem item) async {
-    await cancel(item.id);
-    if (item.isArchived) return;
-    await requestAlarmPermissions();
-    final now = DateTime.now();
-
-    final autoRemind = item.dateTime.subtract(const Duration(minutes: 20));
-    if (autoRemind.isAfter(now)) {
-      try {
-        await _notifications.zonedSchedule(
-          _idFor(item.id, 1),
-          'Через 20 минут • ${item.clientName}',
-          'Запись на ${DateFormat('HH:mm').format(item.dateTime)}',
-          tz.TZDateTime.from(autoRemind, tz.local),
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'manicure_remind_20m_v2',
-              'Напоминание за 20 минут',
-              importance: Importance.high,
-              priority: Priority.high,
-              playSound: true,
-              enableVibration: true,
-            ),
-          ),
-          androidScheduleMode: AndroidScheduleMode.alarmClock,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        );
-      } catch (_) {}
-    }
-
-    final ringAt = item.effectiveAlarmTime;
-    if (item.alarmEnabled && ringAt != null && ringAt.isAfter(now)) {
-      try {
-        await _notifications.zonedSchedule(
-          _idFor(item.id, 2),
-          'БУДИЛЬНИК • ${item.clientName}',
-          'Запись в ${DateFormat('HH:mm').format(item.dateTime)}',
-          tz.TZDateTime.from(ringAt, tz.local),
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'manicure_alarm_sound_v2',
-              'Будильник записей',
-              importance: Importance.max,
-              priority: Priority.max,
-              playSound: true,
-              enableVibration: true,
-              fullScreenIntent: true,
-              category: AndroidNotificationCategory.alarm,
-              audioAttributesUsage: AudioAttributesUsage.alarm,
-            ),
-          ),
-          androidScheduleMode: AndroidScheduleMode.alarmClock,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        );
-      } catch (_) {}
-    }
-  }
-
-  static Future<void> cancel(String id) async {
-    try {
-      await _notifications.cancel(_idFor(id, 1));
-      await _notifications.cancel(_idFor(id, 2));
-    } catch (_) {}
+  static Future<void> saveBlockedPhones(Set<String> blocked) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kBlocked, blocked.toList());
   }
 }
 
@@ -503,10 +513,12 @@ class ManicureApp extends StatefulWidget {
 }
 
 class _ManicureAppState extends State<ManicureApp> {
-  bool _darkMode = false;
+  ThemeMode _themeMode = ThemeMode.light;
 
-  void setDarkMode(bool value) {
-    setState(() => _darkMode = value);
+  void setDarkMode(bool dark) {
+    setState(() {
+      _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
+    });
   }
 
   @override
@@ -514,86 +526,98 @@ class _ManicureAppState extends State<ManicureApp> {
     return MaterialApp(
       title: 'Блокнот мастера',
       debugShowCheckedModeBanner: false,
-      themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
+      themeMode: _themeMode,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
-        scaffoldBackgroundColor: const Color(0xFFF2F2F7),
-        colorScheme: const ColorScheme.light(
-          primary: Color(0xFFFF2D55),
-          surface: Color(0xFFFFFFFF),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFFF2D55),
+          brightness: Brightness.light,
+          surface: const Color(0xFFFFFFFF),
         ),
+        scaffoldBackgroundColor: const Color(0xFFF2F2F7),
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0E0E12),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFFF2D55),
-          surface: Color(0xFF1C1C22),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFFF2D55),
+          brightness: Brightness.dark,
+          surface: const Color(0xFF1C1C1E),
         ),
+        scaffoldBackgroundColor: const Color(0xFF000000),
       ),
-      home: const HomeScreen(),
+      home: const MasterHomeScreen(),
     );
   }
 }
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+class MasterHomeScreen extends StatefulWidget {
+  const MasterHomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<MasterHomeScreen> createState() => _MasterHomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _MasterHomeScreenState extends State<MasterHomeScreen>
+    with WidgetsBindingObserver {
+  int _tabIndex = 0;
+  bool _loading = true;
   List<BookingItem> _bookings = [];
   double _walletBalance = 0.0;
   List<WalletPoint> _walletHistory = [];
-  Set<String> _blockedPhones = {};
   AppSettings _settings = const AppSettings();
-
-  // 0: Записи, 1: Будильник, 2: Клиенты, 3: Чёрный список, 4: Кошелёк, 5: Архив
-  int _tabIndex = 0;
-  bool _loading = true;
-  Timer? _tickTimer;
+  Set<String> _blockedPhones = {};
+  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAndSync(initial: true);
-    _tickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _ticker = Timer.periodic(const Duration(seconds: 20), (_) {
       _loadAndSync(initial: false);
     });
   }
 
   @override
   void dispose() {
-    _tickTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.cancel();
     super.dispose();
   }
 
-  Future<void> _recordWalletPoint(double newBalance, String note) async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadAndSync(initial: false);
+    }
+  }
+
+  Future<void> _recordWalletPoint(double newBalance, String label) async {
     final next = [
       ..._walletHistory,
-      WalletPoint(time: DateTime.now(), balance: newBalance, note: note),
+      WalletPoint(time: DateTime.now(), balance: newBalance, label: label),
     ];
-    _walletHistory = next.length > 40 ? next.sublist(next.length - 40) : next;
-    await AppStorage.saveWalletHistory(_walletHistory);
+    final trimmed = next.length > 60 ? next.sublist(next.length - 60) : next;
+    await AppStorage.saveWalletHistory(trimmed);
+    if (mounted) {
+      setState(() => _walletHistory = trimmed);
+    }
   }
 
   Future<void> _loadAndSync({required bool initial}) async {
-    var list = initial
-        ? await AppStorage.loadBookings()
-        : List<BookingItem>.from(_bookings);
-    var wallet =
-        initial ? await AppStorage.loadWalletBalance() : _walletBalance;
-    final sett = initial ? await AppStorage.loadSettings() : _settings;
-    final blocked =
-        initial ? await AppStorage.loadBlockedPhones() : _blockedPhones;
+    final list = await AppStorage.loadBookings();
+    var wallet = await AppStorage.loadWalletBalance();
+    final history = await AppStorage.loadWalletHistory();
+    final sett = await AppStorage.loadSettings();
+    final blocked = await AppStorage.loadBlockedPhones();
 
-    if (initial) {
-      _walletHistory = await AppStorage.loadWalletHistory(wallet);
+    if (initial && mounted) {
       ManicureApp.of(context)?.setDarkMode(sett.darkMode);
+      _walletHistory = history.isEmpty
+          ? [WalletPoint(time: DateTime.now(), balance: wallet, label: 'Старт')]
+          : history;
     }
 
     final now = DateTime.now();
@@ -603,30 +627,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
     for (final item in list) {
       var current = item;
-
       final alarmAt = current.effectiveAlarmTime;
+
       if (!current.isArchived &&
           current.alarmEnabled &&
           !current.alarmFired &&
           alarmAt != null &&
           !alarmAt.isAfter(now) &&
-          now.difference(alarmAt) <= const Duration(minutes: 5)) {
+          now.difference(alarmAt) <= const Duration(minutes: 10)) {
         current = current.copyWith(alarmFired: true);
         changed = true;
         if (mounted) {
-          NotificationService.triggerAlarmNow(
-            context,
-            title: 'БУДИЛЬНИК • ${current.clientName}',
-            body: current.treatmentNote.isNotEmpty
-                ? '${current.treatmentNote} • Запись ${DateFormat('HH:mm').format(current.dateTime)}'
-                : 'Запись в ${DateFormat('HH:mm').format(current.dateTime)}',
+          unawaited(
+            NotificationService.triggerAlarmNow(
+              context,
+              title: 'Будильник • ${current.clientName}',
+              body: current.treatmentNote.isNotEmpty
+                  ? '${current.treatmentNote} • Запись в ${DateFormat('HH:mm').format(current.dateTime)}'
+                  : 'Запись в ${DateFormat('HH:mm').format(current.dateTime)}',
+            ),
           );
         }
       }
 
       if (!current.isArchived && !current.dateTime.isAfter(now)) {
         await NotificationService.cancel(current.id);
-                if (!current.paidToBalance) {
+        if (!current.paidToBalance) {
           wallet += current.masterAmount;
           walletChanged = true;
         }
@@ -634,8 +660,9 @@ class _HomeScreenState extends State<HomeScreen> {
           isArchived: true,
           archiveStatus: ArchiveStatus.completed,
           paidToBalance: true,
+          alarmEnabled: false,
         );
-        changed = true;
+         changed = true;
       }
 
       nextList.add(current);
@@ -679,6 +706,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
       final latest = items.first;
 
+      final infoList = items
+          .map((i) => i.clientInfo.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+
       final countedItems =
           items.where((i) => i.archiveStatus != ArchiveStatus.noShow).toList();
       final earned =
@@ -688,6 +720,7 @@ class _HomeScreenState extends State<HomeScreen> {
         phoneKey: entry.key,
         displayName: latest.clientName,
         phone: latest.phone.trim(),
+        clientInfo: infoList.isNotEmpty ? infoList.first : '',
         visitsCount: countedItems.length,
         totalEarned: earned,
         lastVisit: latest.dateTime,
@@ -781,38 +814,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (action == null) return;
 
-    if (action == 'archive_manual') {
+    if (action == 'archive_manual' || action == 'no_show') {
+      final isNoShow = action == 'no_show';
       await NotificationService.cancel(item.id);
       var nextWallet = _walletBalance;
       bool refunded = false;
-      final nextList = _bookings.map((b) {
-        if (b.id != item.id) return b;
-        if (b.paidToBalance) {
-          nextWallet -= b.masterAmount;
-          refunded = true;
-        }
-        return b.copyWith(
-          isArchived: true,
-          archiveStatus: ArchiveStatus.deletedManual,
-          alarmEnabled: false,
-          paidToBalance: false,
-        );
-      }).toList();
 
-      await AppStorage.saveBookings(nextList);
-      await AppStorage.saveWalletBalance(nextWallet);
-      if (refunded) {
-        await _recordWalletPoint(nextWallet, 'Снятие за удалённую запись');
-      }
-      if (!mounted) return;
-      setState(() {
-        _bookings = nextList;
-        _walletBalance = nextWallet;
-      });
-    } else if (action == 'no_show') {
-      await NotificationService.cancel(item.id);
-      var nextWallet = _walletBalance;
-      bool refunded = false;
       final nextList = _bookings.map((b) {
         if (b.id != item.id) return b;
         if (b.paidToBalance) {
@@ -821,7 +828,8 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         return b.copyWith(
           isArchived: true,
-          archiveStatus: ArchiveStatus.noShow,
+          archiveStatus:
+              isNoShow ? ArchiveStatus.noShow : ArchiveStatus.deletedManual,
           alarmEnabled: false,
           paidToBalance: false,
         );
@@ -832,7 +840,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (refunded) {
         await _recordWalletPoint(
           nextWallet,
-          'Клиент не пришёл: ${item.clientName}',
+          isNoShow
+              ? 'Клиент не пришёл: ${item.clientName}'
+              : 'Снятие за удалённую запись',
         );
       }
       if (!mounted) return;
@@ -840,14 +850,16 @@ class _HomeScreenState extends State<HomeScreen> {
         _bookings = nextList;
         _walletBalance = nextWallet;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Отмечено: клиент не пришёл (деньги и визит не считаются)',
+      if (isNoShow) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Отмечено: клиент не пришёл (деньги и визит не считаются)',
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
   }
 
@@ -1166,7 +1178,27 @@ class _HomeScreenState extends State<HomeScreen> {
                       else
                         ...activeClients.map(
                           (c) => _ClientCard(
-                                                        client: c,
+                            client: c,
+                            onCall: () =>
+                                PhoneHelper.copyAndCall(context, c.phone),
+                            onToggleBlock: () => _toggleBlockClient(c),
+                          ),
+                        ),
+                    ] else if (_tabIndex == 3) ...[
+                      const _SectionTitle(
+                        title: 'Чёрный список',
+                        subtitle: 'Заблокированные контакты клиентов',
+                      ),
+                      const SizedBox(height: 10),
+                      if (blockedClients.isEmpty)
+                        const _EmptyCard(
+                          text:
+                              'Чёрный список пуст.\nНажми кнопку блокировки рядом со звонком у клиента.',
+                        )
+                      else
+                        ...blockedClients.map(
+                          (c) => _ClientCard(
+                            client: c,
                             onCall: () =>
                                 PhoneHelper.copyAndCall(context, c.phone),
                             onToggleBlock: () => _toggleBlockClient(c),
@@ -1315,8 +1347,8 @@ class _WalletChartPainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0) return;
 
     final values = points.map((p) => p.balance).toList();
-    double minVal = values.reduce((a, b) => a < b ? a : b);
-    double maxVal = values.reduce((a, b) => a > b ? a : b);
+    double minVal = values.reduce(math.min);
+    double maxVal = values.reduce(math.max);
     if ((maxVal - minVal).abs() < 1e-6) {
       minVal -= 100;
       maxVal += 100;
@@ -1360,8 +1392,8 @@ class _WalletChartPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          const Color(0xFFFF2D55).withOpacity(0.28),
-          const Color(0xFFFF2D55).withOpacity(0.02),
+          const Color(0xFFFF2D55).withValues(alpha: 0.28),
+          const Color(0xFFFF2D55).withValues(alpha: 0.02),
         ],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
 
@@ -1478,7 +1510,7 @@ class _ScheduleTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: isArchive
-                ? const Color(0xFF8E8E93).withOpacity(0.15)
+                ? const Color(0xFF8E8E93).withValues(alpha: 0.15)
                 : const Color(0xFFFFE5EC),
             borderRadius: BorderRadius.circular(12),
           ),
@@ -1522,6 +1554,15 @@ class _ScheduleTile extends StatelessWidget {
                     color: Color(0xFF007AFF),
                   ),
                 ),
+              ),
+            ],
+            if (item.clientInfo.trim().isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                'О клиенте: ${item.clientInfo}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
               ),
             ],
             if (item.treatmentNote.isNotEmpty) ...[
@@ -1583,7 +1624,7 @@ class _ClientCard extends StatelessWidget {
             height: 44,
             decoration: BoxDecoration(
               color: client.isBlocked
-                  ? const Color(0xFF8E8E93).withOpacity(0.18)
+                  ? const Color(0xFF8E8E93).withValues(alpha: 0.18)
                   : const Color(0xFFFFE5EC),
               borderRadius: BorderRadius.circular(14),
             ),
@@ -1626,6 +1667,13 @@ class _ClientCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (client.clientInfo.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'О клиенте: ${client.clientInfo}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Text(
                   'Визитов: ${client.visitsCount} • Всего: ${client.totalEarned.toStringAsFixed(0)}',
@@ -1719,7 +1767,7 @@ class _AlarmControlCard extends StatelessWidget {
               ),
               Switch.adaptive(
                 value: item.alarmEnabled,
-                activeColor: const Color(0xFFFF2D55),
+                activeTrackColor: const Color(0xFFFF2D55),
                 onChanged: onToggle,
               ),
             ],
@@ -1802,7 +1850,7 @@ class _BookingDetailsSheet extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF8E8E93).withOpacity(0.12),
+                  color: const Color(0xFF8E8E93).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
@@ -1823,11 +1871,39 @@ class _BookingDetailsSheet extends StatelessWidget {
                 ),
               ),
             ),
+          if (item.clientInfo.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF8E8E93).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Информация о клиенте:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF8E8E93),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    item.clientInfo,
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF8E8E93).withOpacity(0.12),
+              color: const Color(0xFF8E8E93).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
@@ -1934,7 +2010,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
           const SizedBox(height: 8),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            activeColor: const Color(0xFFFF2D55),
+            activeTrackColor: const Color(0xFFFF2D55),
             title: const Text('Тёмная тема'),
             value: _darkMode,
             onChanged: (v) {
@@ -2005,6 +2081,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
   late TimeOfDay _time;
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _clientInfoCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   bool _alarmEnabled = false;
@@ -2024,6 +2101,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _clientInfoCtrl.dispose();
     _noteCtrl.dispose();
     _priceCtrl.dispose();
     super.dispose();
@@ -2066,6 +2144,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
   void _submit() {
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
+    final info = _clientInfoCtrl.text.trim();
     final note = _noteCtrl.text.trim();
     final price = _fullPrice;
 
@@ -2099,6 +2178,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
         dateTime: dt,
         clientName: name,
         phone: phone,
+        clientInfo: info,
         treatmentNote: note,
         fullPrice: price,
         masterAmount: price * widget.settings.masterFactor,
@@ -2168,6 +2248,17 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
             ),
             const SizedBox(height: 10),
             TextField(
+              controller: _clientInfoCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: 'Информация о клиенте (аллергии, ногти, заметки)',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
               controller: _noteCtrl,
               maxLines: 2,
               decoration: InputDecoration(
@@ -2194,7 +2285,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFFFF2D55).withOpacity(0.1),
+                color: const Color(0xFFFF2D55).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
@@ -2209,7 +2300,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
             const SizedBox(height: 8),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              activeColor: const Color(0xFFFF2D55),
+              activeTrackColor: const Color(0xFFFF2D55),
               title: const Text('Включить будильник'),
               value: _alarmEnabled,
               onChanged: (v) => setState(() => _alarmEnabled = v),
