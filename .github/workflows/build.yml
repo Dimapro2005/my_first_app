@@ -23,21 +23,12 @@ jobs:
       - name: Восстанавливаем наш код
         run: mv lib/main_backup.dart lib/main.dart || true
       
-      # ВОТ ЗДЕСЬ МЫ ОБНОВЛЯЕМ ПЛАГИНЫ ГРАДЛА
-      - name: Обновляем Gradle и Kotlin (решаем проблему библиотек)
+      # РЕШАЕМ ПРОБЛЕМУ С KOTLIN В ФАЙЛЕ settings.gradle
+      - name: Обновляем Kotlin в settings.gradle
         run: |
-          # Обновляем версию Kotlin в файле настроек Android
-          sed -i 's/ext.kotlin_version = .*/ext.kotlin_version = "1.9.22"/' android/build.gradle
+          sed -i 's/id "org.jetbrains.kotlin.android" version ".*"/id "org.jetbrains.kotlin.android" version "1.9.22"/' android/settings.gradle
+          sed -i 's/id "com.android.application" version ".*"/id "com.android.application" version "8.3.0"/' android/settings.gradle
           
-          # Обновляем версию Gradle wrapper (система сборки)
-          sed -i 's/gradle-.*-all.zip/gradle-8.4-all.zip/' android/gradle/wrapper/gradle-wrapper.properties
-          
-          # Обновляем плагин Android Gradle в настройках сборки
-          sed -i 's/com.android.tools.build:gradle:.*/com.android.tools.build:gradle:8.3.0/' android/build.gradle
-          
-          # Если в проекте используется современный синтаксис plugins - обновляем и там
-          sed -i 's/id "com.android.application" version ".*"/id "com.android.application" version "8.3.0"/' android/settings.gradle || true
-
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
