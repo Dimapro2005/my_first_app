@@ -1,7 +1,7 @@
 name: manicure_app
 description: Блокнот мастера маникюра.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -13,6 +13,11 @@ dependencies:
   intl: ^0.19.0
   flutter_local_notifications: ^18.0.1
   timezone: ^0.9.4
+  url_launcher: ^6.3.1
+  speech_to_text: ^7.1.0
+  image_picker: ^1.1.2
+  path_provider: ^2.1.5
+  google_mlkit_text_recognition: ^0.15.0
 
 dev_dependencies:
   flutter_test:
@@ -21,4 +26,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  
