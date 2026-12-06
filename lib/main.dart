@@ -1,31 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:timezone/data/latest.dart' as tz;
-import 'package:timezone/timezone.dart' as tz;
 
-final FlutterLocalNotificationsPlugin _notificationsPlugin =
-    FlutterLocalNotificationsPlugin();
-
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  tz.initializeTimeZones();
-  try {
-    tz.setLocalLocation(tz.getLocation('Europe/Kyiv'));
-  } catch (_) {}
-
-  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-  const initSettings = InitializationSettings(android: androidInit);
-  await _notificationsPlugin.initialize(initSettings);
-
-  final androidPlugin = _notificationsPlugin
-      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  await androidPlugin?.requestNotificationsPermission();
-  await androidPlugin?.requestExactAlarmsPermission();
-
   runApp(const ManicureApp());
 }
 
@@ -129,7 +108,6 @@ class AppStorage {
     final cutoff = DateTime.now().subtract(const Duration(days: 30));
     final list = (jsonDecode(raw) as List<dynamic>)
         .map((e) => BookingItem.fromJson(e as Map<String, dynamic>))
-        // Прошедшие записи храним в архиве только 30 дней
         .where((item) => item.dateTime.isAfter(cutoff))
         .toList();
 
@@ -153,69 +131,6 @@ class AppStorage {
   static Future<void> saveBalance(double amount) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_balanceKey, amount);
-  }
-}
-
-class NotificationService {
-  static int _notifIdFor(String id, int offset) =>
-      (id.hashCode & 0x7fffffff) % 100000 + offset;
-
-  static Future<void> scheduleForBooking(BookingItem item) async {
-    await cancelForBooking(item.id);
-    final now = DateTime.now();
-
-    // Напоминание за 20 минут до записи
-    final remindTime = item.dateTime.subtract(const Duration(minutes: 20));
-    if (remindTime.isAfter(now)) {
-      await _notificationsPlugin.zonedSchedule(
-        _notifIdFor(item.id, 1),
-        'Скоро запись: ${item.clientName}',
-        'Через 20 минут (${DateFormat('HH:mm').format(item.dateTime)}) • Тебе: ${item.masterAmount.toStringAsFixed(0)}',
-        tz.TZDateTime.from(remindTime, tz.local),
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'booking_reminder_20m',
-            'Напоминание за 20 минут',
-            channelDescription: 'Уведомление за 20 минут до начала записи',
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
-    }
-
-    // Будильник по желанию в точное время записи
-    if (item.alarmEnabled && item.dateTime.isAfter(now)) {
-      await _notificationsPlugin.zonedSchedule(
-        _notifIdFor(item.id, 2),
-        'БУДИЛЬНИК: ${item.clientName}',
-        'Время записи ${DateFormat('HH:mm').format(item.dateTime)} • ${item.phone}',
-        tz.TZDateTime.from(item.dateTime, tz.local),
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'booking_alarm_channel',
-            'Будильник записи',
-            channelDescription: 'Сигнал будильника для записи клиента',
-            importance: Importance.max,
-            priority: Priority.max,
-            playSound: true,
-            enableVibration: true,
-            fullScreenIntent: true,
-          ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
-    }
-  }
-
-  static Future<void> cancelForBooking(String id) async {
-    await _notificationsPlugin.cancel(_notifIdFor(id, 1));
-    await _notificationsPlugin.cancel(_notifIdFor(id, 2));
   }
 }
 
@@ -243,7 +158,6 @@ class _HomeScreenState extends State<HomeScreen> {
     var balance = await AppStorage.loadBalance();
     final now = DateTime.now();
 
-    // Автоматически начисляем деньги мастера за наступившие записи
     bool changed = false;
     final updated = list.map((item) {
       if (!item.paidToBalance && !item.dateTime.isAfter(now)) {
@@ -294,13 +208,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
     await AppStorage.saveBookings(nextList);
     await AppStorage.saveBalance(nextBalance);
-    await NotificationService.scheduleForBooking(itemToSave);
 
     if (!mounted) return;
     setState(() {
       _bookings = nextList;
       _earnedBalance = nextBalance;
     });
+
+    final remindAt = itemToSave.dateTime.subtract(const Duration(minutes: 20));
+    if (remindAt.isAfter(now) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Запись создана. Напоминание за 20 мин: ${DateFormat('HH:mm').format(remindAt)}'
+            '${itemToSave.alarmEnabled ? ' + будильник включён' : ''}',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _toggleAlarm(BookingItem item) async {
@@ -308,7 +233,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final nextList =
         _bookings.map((b) => b.id == item.id ? toggled : b).toList();
     await AppStorage.saveBookings(nextList);
-    await NotificationService.scheduleForBooking(toggled);
 
     if (!mounted) return;
     setState(() => _bookings = nextList);
@@ -379,7 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF9C7CF4).withValues(alpha: 0.45),
+                color: const Color(0xFF9C7CF4).withOpacity(0.45),
                 blurRadius: 18,
                 offset: const Offset(0, 6),
               ),
@@ -410,12 +334,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Записи • Уведомление за 20 мин • Твои −40%',
+                        'Записи • Напоминание за 20 мин • Твои −40%',
                         style: TextStyle(color: Colors.white60, fontSize: 13),
                       ),
                       const SizedBox(height: 18),
-
-                      // Карточка заработка мастера (не пропадает с архивом записей)
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -429,7 +351,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
+                            color: Colors.white.withOpacity(0.14),
                           ),
                         ),
                         child: Row(
@@ -459,13 +381,15 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             TextButton.icon(
                               onPressed: _earnedBalance > 0 ? _resetBalance : null,
-                              icon: const Icon(Icons.cleaning_services_outlined,
-                                  size: 18),
+                              icon: const Icon(
+                                Icons.cleaning_services_outlined,
+                                size: 18,
+                              ),
                               label: const Text('Убрать'),
                               style: TextButton.styleFrom(
                                 foregroundColor: const Color(0xFFE5B8C8),
                                 backgroundColor:
-                                    Colors.white.withValues(alpha: 0.08),
+                                    Colors.white.withOpacity(0.08),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                   vertical: 10,
@@ -478,10 +402,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       ),
-
                       const SizedBox(height: 16),
-
-                      // Переключатель: Предстоящие / Архив (30 дней)
                       Row(
                         children: [
                           Expanded(
@@ -501,17 +422,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 16),
-
                       if (visibleList.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(24),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.04),
+                            color: Colors.white.withOpacity(0.04),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.09),
+                              color: Colors.white.withOpacity(0.09),
                             ),
                           ),
                           child: Text(
@@ -523,11 +442,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         )
                       else
-                        ...visibleList.map((item) => _BookingCard(
-                              item: item,
-                              isArchive: _showArchive,
-                              onToggleAlarm: () => _toggleAlarm(item),
-                            )),
+                        ...visibleList.map(
+                          (item) => _BookingCard(
+                            item: item,
+                            isArchive: _showArchive,
+                            onToggleAlarm: () => _toggleAlarm(item),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -562,15 +483,122 @@ class _ModeButton extends StatelessWidget {
                   colors: [Color(0xFF6A4C93), Color(0xFF9C4668)],
                 )
               : null,
-          color: active ? null : Colors.white.withValues(alpha: 0.05),
+          color: active ? null : Colors.white.withOpacity(0.05),
           border: Border.all(
             color: active
-                ? Colors.white.withValues(alpha: 0.35)
-                : Colors.white.withValues(alpha: 0.1),
+                ? Colors.white.withOpacity(0.35)
+                : Colors.white.withOpacity(0.1),
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontWeight: FontWeight.w700,
-            color: active ? Colors.whi
+            color: active ? Colors.white : Colors.white60,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BookingCard extends StatelessWidget {
+  final BookingItem item;
+  final bool isArchive;
+  final VoidCallback onToggleAlarm;
+
+  const _BookingCard({
+    required this.item,
+    required this.isArchive,
+    required this.onToggleAlarm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dateStr = DateFormat('dd.MM.yyyy • HH:mm').format(item.dateTime);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withOpacity(0.08),
+            Colors.white.withOpacity(0.03),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withOpacity(0.12)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dateStr,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFFE5B8C8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.clientName,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.phone,
+                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Полная: ${item.fullPrice.toStringAsFixed(0)}  →  Твои (−40%): ${item.masterAmount.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isArchive)
+            IconButton(
+              onPressed: onToggleAlarm,
+              tooltip: 'Будильник на запись',
+              icon: Icon(
+                item.alarmEnabled ? Icons.alarm_on : Icons.alarm_off,
+                color: item.alarmEnabled
+                    ? const Color(0xFFE5B8C8)
+                    : Colors.white38,
+                size: 28,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreateBookingSheet extends StatefulWidget {
+  const _CreateBookingSheet();
+
+  @override
+  State<_CreateBookingSheet> createState() => _CreateBookingSheetState();
+}
+
+class _CreateBookingSheetState extends State<_CreateBookingSheet> {
+  DateTime _date = DateTime.now();
+  TimeOfDay _time = const TimeOfDay(hour: 12, minute: 0);
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _priceCtrl = TextEditingController();
