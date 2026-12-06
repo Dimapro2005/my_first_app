@@ -19,7 +19,6 @@ jobs:
         
       - name: Копируем наш код
         run: cp lib/main.dart lib/main_backup.dart || true
-        # Эта строка нужна на случай, если flutter create перезапишет наш код (он это делает)
         
       - name: Восстанавливаем наш код
         run: mv lib/main_backup.dart lib/main.dart || true
