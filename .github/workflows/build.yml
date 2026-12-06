@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
@@ -14,15 +14,30 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
       
-      - name: Создаем базовую структуру проекта
+      - name: Создаем проект
         run: flutter create --org com.example --project-name manicure_app .
         
-      - name: Копируем наш код
+      - name: Сохраняем наш код
         run: cp lib/main.dart lib/main_backup.dart || true
         
       - name: Восстанавливаем наш код
         run: mv lib/main_backup.dart lib/main.dart || true
-        
+      
+      # ВОТ ЗДЕСЬ МЫ ОБНОВЛЯЕМ ПЛАГИНЫ ГРАДЛА
+      - name: Обновляем Gradle и Kotlin (решаем проблему библиотек)
+        run: |
+          # Обновляем версию Kotlin в файле настроек Android
+          sed -i 's/ext.kotlin_version = .*/ext.kotlin_version = "1.9.22"/' android/build.gradle
+          
+          # Обновляем версию Gradle wrapper (система сборки)
+          sed -i 's/gradle-.*-all.zip/gradle-8.4-all.zip/' android/gradle/wrapper/gradle-wrapper.properties
+          
+          # Обновляем плагин Android Gradle в настройках сборки
+          sed -i 's/com.android.tools.build:gradle:.*/com.android.tools.build:gradle:8.3.0/' android/build.gradle
+          
+          # Если в проекте используется современный синтаксис plugins - обновляем и там
+          sed -i 's/id "com.android.application" version ".*"/id "com.android.application" version "8.3.0"/' android/settings.gradle || true
+
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
