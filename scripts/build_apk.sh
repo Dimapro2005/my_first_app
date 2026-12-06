@@ -8,7 +8,7 @@ import 'package:manicure_app/main.dart';
 
 void main() {
   testWidgets('ManicureApp smoke test', (WidgetTester tester) async {
-    await tester.pumpWidget(const ManicureApp());
+    await tester.pumpWidget(const ManicureNotebookApp());
     await tester.pump();
     expect(find.text('Блокнот мастера'), findsOneWidget);
   });
