@@ -22,12 +22,18 @@ Future<void> main() async {
   );
   await _notifications.initialize(initSettings);
 
-  final androidImpl = _notifications
-      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  await androidImpl?.requestNotificationsPermission();
-  await androidImpl?.requestExactAlarmsPermission();
-
   runApp(const ManicureApp());
+}
+
+enum AlarmMode {
+  exactTime('Ко времени записи', 0),
+  before20Min('За 20 минут', 20),
+  before10Min('За 10 минут', 10),
+  customTime('Своё время', null);
+
+  final String label;
+  final int? minutesBefore;
+  const AlarmMode(this.label, this.minutesBefore);
 }
 
 class ManicureApp extends StatelessWidget {
@@ -36,16 +42,18 @@ class ManicureApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Блокнот мастера',
+      title: 'Студия • Блокнот',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
+        useMaterial3: true,
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF090A0F),
+        scaffoldBackgroundColor: const Color(0xFF000000),
         colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFE5B8C8),
-          secondary: Color(0xFF9C7CF4),
-          surface: Color(0xFF141622),
+          primary: Color(0xFFFF375F),
+          secondary: Color(0xFFBF5AF2),
+          surface: Color(0xFF1C1C1E),
         ),
+        fontFamily: 'SF Pro Display',
       ),
       home: const HomeScreen(),
     );
@@ -60,6 +68,8 @@ class BookingItem {
   final double fullPrice;
   final double masterAmount;
   final bool alarmEnabled;
+  final AlarmMode alarmMode;
+  final DateTime? customAlarmTime;
   final bool paidToBalance;
 
   BookingItem({
@@ -70,8 +80,19 @@ class BookingItem {
     required this.fullPrice,
     required this.masterAmount,
     required this.alarmEnabled,
+    this.alarmMode = AlarmMode.before20Min,
+    this.customAlarmTime,
     this.paidToBalance = false,
   });
+
+  DateTime? get effectiveAlarmTime {
+    if (!alarmEnabled) return null;
+    if (alarmMode == AlarmMode.customTime) {
+      return customAlarmTime;
+    }
+    final mins = alarmMode.minutesBefore ?? 0;
+    return dateTime.subtract(Duration(minutes: mins));
+  }
 
   BookingItem copyWith({
     String? id,
@@ -81,6 +102,8 @@ class BookingItem {
     double? fullPrice,
     double? masterAmount,
     bool? alarmEnabled,
+    AlarmMode? alarmMode,
+    DateTime? customAlarmTime,
     bool? paidToBalance,
   }) {
     return BookingItem(
@@ -91,6 +114,8 @@ class BookingItem {
       fullPrice: fullPrice ?? this.fullPrice,
       masterAmount: masterAmount ?? this.masterAmount,
       alarmEnabled: alarmEnabled ?? this.alarmEnabled,
+      alarmMode: alarmMode ?? this.alarmMode,
+      customAlarmTime: customAlarmTime ?? this.customAlarmTime,
       paidToBalance: paidToBalance ?? this.paidToBalance,
     );
   }
@@ -103,24 +128,37 @@ class BookingItem {
         'fullPrice': fullPrice,
         'masterAmount': masterAmount,
         'alarmEnabled': alarmEnabled,
+        'alarmMode': alarmMode.name,
+        'customAlarmTime': customAlarmTime?.toIso8601String(),
         'paidToBalance': paidToBalance,
       };
 
-  factory BookingItem.fromJson(Map<String, dynamic> json) => BookingItem(
-        id: json['id'] as String,
-        dateTime: DateTime.parse(json['dateTime'] as String),
-        clientName: json['clientName'] as String,
-        phone: json['phone'] as String,
-        fullPrice: (json['fullPrice'] as num).toDouble(),
-        masterAmount: (json['masterAmount'] as num).toDouble(),
-        alarmEnabled: json['alarmEnabled'] as bool? ?? false,
-        paidToBalance: json['paidToBalance'] as bool? ?? false,
-      );
+  factory BookingItem.fromJson(Map<String, dynamic> json) {
+    final modeName = json['alarmMode'] as String?;
+    final mode = AlarmMode.values.firstWhere(
+      (m) => m.name == modeName,
+      orElse: () => AlarmMode.before20Min,
+    );
+    return BookingItem(
+      id: json['id'] as String,
+      dateTime: DateTime.parse(json['dateTime'] as String),
+      clientName: json['clientName'] as String,
+      phone: json['phone'] as String,
+      fullPrice: (json['fullPrice'] as num).toDouble(),
+      masterAmount: (json['masterAmount'] as num).toDouble(),
+      alarmEnabled: json['alarmEnabled'] as bool? ?? false,
+      alarmMode: mode,
+      customAlarmTime: json['customAlarmTime'] != null
+          ? DateTime.parse(json['customAlarmTime'] as String)
+          : null,
+      paidToBalance: json['paidToBalance'] as bool? ?? false,
+    );
+  }
 }
 
 class AppStorage {
-  static const _bookingsKey = 'manicure_bookings_v1';
-  static const _balanceKey = 'manicure_earned_balance_v1';
+  static const _bookingsKey = 'manicure_bookings_v2';
+  static const _balanceKey = 'manicure_earned_balance_v2';
 
   static Future<List<BookingItem>> loadBookings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -157,61 +195,83 @@ class AppStorage {
 }
 
 class NotificationService {
+  static bool _permissionsRequested = false;
+
   static int _idFor(String id, int offset) =>
       (id.hashCode & 0x7fffffff) % 100000 + offset;
 
-  static Future<void> schedule(BookingItem item) async {
+  static Future<void> ensurePermissions() async {
+    if (_permissionsRequested) return;
+    _permissionsRequested = true;
+    try {
+      final androidImpl = _notifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.requestNotificationsPermission();
+      await androidImpl?.requestExactAlarmsPermission();
+    } catch (_) {}
+  }
+
+  static Future<void> syncBooking(BookingItem item) async {
     await cancel(item.id);
     final now = DateTime.now();
 
-    final remindAt = item.dateTime.subtract(const Duration(minutes: 20));
-    if (remindAt.isAfter(now)) {
-      await _notifications.zonedSchedule(
-        _idFor(item.id, 1),
-        'Через 20 минут: ${item.clientName}',
-        'Запись на ${DateFormat('HH:mm').format(item.dateTime)} • Тебе: ${item.masterAmount.toStringAsFixed(0)}',
-        tz.TZDateTime.from(remindAt, tz.local),
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'reminder_20m',
-            'Напоминание за 20 минут',
-            importance: Importance.high,
-            priority: Priority.high,
+    final autoRemind = item.dateTime.subtract(const Duration(minutes: 20));
+    if (autoRemind.isAfter(now)) {
+      await ensurePermissions();
+      try {
+        await _notifications.zonedSchedule(
+          _idFor(item.id, 1),
+          'Через 20 минут • ${item.clientName}',
+          'Запись на ${DateFormat('HH:mm').format(item.dateTime)} • Тебе: ${item.masterAmount.toStringAsFixed(0)}',
+          tz.TZDateTime.from(autoRemind, tz.local),
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'reminder_20m',
+              'Напоминание за 20 минут',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
           ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+        );
+      } catch (_) {}
     }
 
-    if (item.alarmEnabled && item.dateTime.isAfter(now)) {
-      await _notifications.zonedSchedule(
-        _idFor(item.id, 2),
-        'БУДИЛЬНИК: ${item.clientName}',
-        'Запись сейчас (${DateFormat('HH:mm').format(item.dateTime)}) • ${item.phone}',
-        tz.TZDateTime.from(item.dateTime, tz.local),
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'alarm_channel',
-            'Будильник записи',
-            importance: Importance.max,
-            priority: Priority.max,
-            playSound: true,
-            enableVibration: true,
-            fullScreenIntent: true,
+    final ringAt = item.effectiveAlarmTime;
+    if (item.alarmEnabled && ringAt != null && ringAt.isAfter(now)) {
+      await ensurePermissions();
+      try {
+        await _notifications.zonedSchedule(
+          _idFor(item.id, 2),
+          'БУДИЛЬНИК • ${item.clientName}',
+          'Время ${DateFormat('HH:mm').format(ringAt)} (запись ${DateFormat('HH:mm').format(item.dateTime)}) • ${item.phone}',
+          tz.TZDateTime.from(ringAt, tz.local),
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'custom_alarm_channel',
+              'Будильник мастера',
+              importance: Importance.max,
+              priority: Priority.max,
+              playSound: true,
+              enableVibration: true,
+            ),
           ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+        );
+      } catch (_) {}
     }
   }
 
   static Future<void> cancel(String id) async {
-    await _notifications.cancel(_idFor(id, 1));
-    await _notifications.cancel(_idFor(id, 2));
+    try {
+      await _notifications.cancel(_idFor(id, 1));
+      await _notifications.cancel(_idFor(id, 2));
+    } catch (_) {}
   }
 }
 
@@ -225,16 +285,16 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<BookingItem> _bookings = [];
   double _balance = 0.0;
-  bool _showArchive = false;
+  int _tabIndex = 0;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _refreshData();
+    _loadData();
   }
 
-  Future<void> _refreshData() async {
+  Future<void> _loadData() async {
     var list = await AppStorage.loadBookings();
     var bal = await AppStorage.loadBalance();
     final now = DateTime.now();
@@ -267,9 +327,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final created = await showModalBottomSheet<BookingItem>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF131522),
+      backgroundColor: const Color(0xFF161618),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => const _CreateBookingSheet(),
     );
@@ -286,44 +346,84 @@ class _HomeScreenState extends State<HomeScreen> {
 
     await AppStorage.saveBookings(nextList);
     await AppStorage.saveBalance(nextBalance);
-    await NotificationService.schedule(savedItem);
+    await NotificationService.syncBooking(savedItem);
 
     if (!mounted) return;
     setState(() {
       _bookings = nextList;
       _balance = nextBalance;
+      _tabIndex = passed ? 2 : 0;
     });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF2C2C2E),
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          passed
+              ? 'Добавлено в архив (+${savedItem.masterAmount.toStringAsFixed(0)} на баланс)'
+              : 'Запись создана: ${savedItem.clientName} на ${DateFormat('HH:mm').format(savedItem.dateTime)}',
+        ),
+      ),
+    );
   }
 
-  Future<void> _toggleAlarm(BookingItem item) async {
-    final toggled = item.copyWith(alarmEnabled: !item.alarmEnabled);
+  Future<void> _updateBooking(BookingItem updated) async {
     final nextList =
-        _bookings.map((b) => b.id == item.id ? toggled : b).toList();
-
+        _bookings.map((b) => b.id == updated.id ? updated : b).toList();
     await AppStorage.saveBookings(nextList);
-    await NotificationService.schedule(toggled);
-
+    await NotificationService.syncBooking(updated);
     if (!mounted) return;
     setState(() => _bookings = nextList);
+  }
+
+  Future<void> _pickCustomAlarmTime(BookingItem item) async {
+    final base = item.customAlarmTime ??
+        item.dateTime.subtract(const Duration(minutes: 20));
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(base),
+    );
+    if (picked == null) return;
+
+    final chosen = DateTime(
+      item.dateTime.year,
+      item.dateTime.month,
+      item.dateTime.day,
+      picked.hour,
+      picked.minute,
+    );
+
+    await _updateBooking(
+      item.copyWith(
+        alarmEnabled: true,
+        alarmMode: AlarmMode.customTime,
+        customAlarmTime: chosen,
+      ),
+    );
   }
 
   Future<void> _clearBalance() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF161928),
-        title: const Text('Убрать деньги?'),
+        backgroundColor: const Color(0xFF1C1C1E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('Обнулить заработок?'),
         content: Text(
-          'На счету ${_balance.toStringAsFixed(0)}. Обнулить счётчик?',
+          'Текущий баланс: ${_balance.toStringAsFixed(0)}. Сбросить в 0?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Отмена'),
           ),
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Убрать'),
+            child: const Text(
+              'Убрать',
+              style: TextStyle(color: Color(0xFFFF375F)),
+            ),
           ),
         ],
       ),
@@ -334,8 +434,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() => _balance = 0.0);
   }
-
-  @override
+      @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final upcoming = _bookings.where((b) => b.dateTime.isAfter(now)).toList()
@@ -343,258 +442,141 @@ class _HomeScreenState extends State<HomeScreen> {
     final archive = _bookings.where((b) => !b.dateTime.isAfter(now)).toList()
       ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
-    final currentList = _showArchive ? archive : upcoming;
-
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF090A0F),
-            Color(0xFF17132B),
-            Color(0xFF0D1524),
-          ],
-        ),
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              colors: [Color(0xFF9C7CF4), Color(0xFFE58BA8)],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF9C7CF4).withOpacity(0.45),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+    return Scaffold(
+      backgroundColor: const Color(0xFF000000),
+      floatingActionButton: _tabIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: _createBooking,
+              backgroundColor: const Color(0xFFFF375F),
+              foregroundColor: Colors.white,
+              elevation: 2,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text(
+                'Запись',
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
-            ],
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        backgroundColor: const Color(0xFF121214),
+        indicatorColor: const Color(0xFF2C2C2E),
+        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.event_note_outlined),
+            selectedIcon: const Icon(Icons.event_note, color: Color(0xFFFF375F)),
+            label: 'Записи (${upcoming.length})',
           ),
-          child: FloatingActionButton(
-            onPressed: _createBooking,
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            child: const Icon(Icons.add, color: Colors.white, size: 30),
+          const NavigationDestination(
+            icon: Icon(Icons.alarm_outlined),
+            selectedIcon: Icon(Icons.alarm, color: Color(0xFFFF375F)),
+            label: 'Будильник',
           ),
-        ),
-        body: SafeArea(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : RefreshIndicator(
-                  onRefresh: _refreshData,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 96),
-                    children: [
-                      const Text(
-                        'МОЙ БЛОКНОТ',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                        ),
+          NavigationDestination(
+            icon: const Icon(Icons.history_outlined),
+            selectedIcon: const Icon(Icons.history, color: Color(0xFFFF375F)),
+            label: 'Архив (${archive.length})',
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _loadData,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+                  children: [
+                    _BalanceCard(
+                      balance: _balance,
+                      onClear: _balance > 0 ? _clearBalance : null,
+                    ),
+                    const SizedBox(height: 18),
+                    if (_tabIndex == 0) ...[
+                      const _SectionTitle(
+                        title: 'Предстоящие записи',
+                        subtitle: 'Напоминание за 20 минут приходит автоматически',
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Записи • Уведомление за 20 мин • Твои −40%',
-                        style: TextStyle(color: Colors.white60, fontSize: 13),
-                      ),
-                      const SizedBox(height: 18),
-                      Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(22),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFF261C40),
-                              Color(0xFF19243B),
-                            ],
-                          ),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'ТВОИ ДЕНЬГИ (−40% САЛОНУ)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    letterSpacing: 0.8,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _balance.toStringAsFixed(0),
-                                  style: const TextStyle(
-                                    fontSize: 32,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            TextButton.icon(
-                              onPressed: _balance > 0 ? _clearBalance : null,
-                              icon: const Icon(
-                                Icons.cleaning_services_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('Убрать'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: const Color(0xFFE5B8C8),
-                                backgroundColor:
-                                    Colors.white.withOpacity(0.08),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TabButton(
-                              text: 'Записи (${upcoming.length})',
-                              active: !_showArchive,
-                              onTap: () => setState(() => _showArchive = false),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _TabButton(
-                              text: 'Архив 30д (${archive.length})',
-                              active: _showArchive,
-                              onTap: () => setState(() => _showArchive = true),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      if (currentList.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.04),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: Colors.white.withOpacity(0.09),
-                            ),
-                          ),
-                          child: Text(
-                            _showArchive
-                                ? 'Архив пуст. Прошедшие записи хранятся 30 дней.'
-                                : 'Записей нет. Нажми + внизу, чтобы создать.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white60),
-                          ),
+                      const SizedBox(height: 10),
+                      if (upcoming.isEmpty)
+                        const _EmptyCard(
+                          text:
+                              'Пока нет предстоящих записей.\nНажми «+ Запись», чтобы добавить клиента.',
                         )
                       else
-                        ...currentList.map(
-                          (item) => _BookingCard(
-                            item: item,
-                            isArchive: _showArchive,
-                            onToggleAlarm: () => _toggleAlarm(item),
+                        ...upcoming.map((b) => _ScheduleTile(item: b)),
+                    ] else if (_tabIndex == 1) ...[
+                      const _SectionTitle(
+                        title: 'Режим будильника',
+                        subtitle:
+                            'Включи нужную запись и выбери, во сколько сработает сигнал',
+                      ),
+                      const SizedBox(height: 10),
+                      if (upcoming.isEmpty)
+                        const _EmptyCard(
+                          text:
+                              'Нет активных записей для настройки будильника.\nСоздай запись во вкладке «Записи».',
+                        )
+                      else
+                        ...upcoming.map(
+                          (b) => _AlarmControlCard(
+                            item: b,
+                            onToggle: (val) =>
+                                _updateBooking(b.copyWith(alarmEnabled: val)),
+                            onSelectMode: (mode) {
+                              if (mode == AlarmMode.customTime) {
+                                _pickCustomAlarmTime(b);
+                              } else {
+                                _updateBooking(
+                                  b.copyWith(
+                                    alarmEnabled: true,
+                                    alarmMode: mode,
+                                  ),
+                                );
+                              }
+                            },
+                            onPickCustomTime: () => _pickCustomAlarmTime(b),
                           ),
                         ),
+                    ] else ...[
+                      const _SectionTitle(
+                        title: 'Архив за 30 дней',
+                        subtitle:
+                            'Прошедшие визиты и начисления (−40% уже вычтены)',
+                      ),
+                      const SizedBox(height: 10),
+                      if (archive.isEmpty)
+                        const _EmptyCard(
+                          text: 'Архив пуст. Завершённые записи появятся здесь.',
+                        )
+                      else
+                        ...archive.map(
+                          (b) => _ScheduleTile(item: b, isArchive: true),
+                        ),
                     ],
-                  ),
+                  ],
                 ),
-        ),
+              ),
       ),
     );
   }
 }
 
-class _TabButton extends StatelessWidget {
-  final String text;
-  final bool active;
-  final VoidCallback onTap;
+class _BalanceCard extends StatelessWidget {
+  final double balance;
+  final VoidCallback? onClear;
 
-  const _TabButton({
-    required this.text,
-    required this.active,
-    required this.onTap,
-  });
+  const _BalanceCard({required this.balance, required this.onClear});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: active
-              ? const LinearGradient(
-                  colors: [Color(0xFF6A4C93), Color(0xFF9C4668)],
-                )
-              : null,
-          color: active ? null : Colors.white.withOpacity(0.05),
-          border: Border.all(
-            color: active
-                ? Colors.white.withOpacity(0.35)
-                : Colors.white.withOpacity(0.1),
-          ),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            color: active ? Colors.white : Colors.white60,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BookingCard extends StatelessWidget {
-  final BookingItem item;
-  final bool isArchive;
-  final VoidCallback onToggleAlarm;
-
-  const _BookingCard({
-    required this.item,
-    required this.isArchive,
-    required this.onToggleAlarm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dateStr = DateFormat('dd.MM.yyyy • HH:mm').format(item.dateTime);
-
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
         borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withOpacity(0.08),
-            Colors.white.withOpacity(0.03),
-             ],
-        ),
-        border: Border.all(color: Colors.white.withOpacity(0.12)),
+        border: Border.all(color: Colors.white.withOpacity(0.08)),
       ),
       child: Row(
         children: [
@@ -602,51 +584,270 @@ class _BookingCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  dateStr,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFFE5B8C8),
+                const Text(
+                  'ЗАРАБОТОК (−40% САЛОНУ)',
+                  style: TextStyle(
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
+                    letterSpacing: 0.7,
+                    color: Color(0xFF98989F),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
-                  item.clientName,
+                  balance.toStringAsFixed(0),
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 34,
                     fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  item.phone,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Полная: ${item.fullPrice.toStringAsFixed(0)}  →  Твои (−40%): ${item.masterAmount.toStringAsFixed(0)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
                     color: Colors.white,
                   ),
                 ),
               ],
             ),
           ),
-          if (!isArchive)
-            IconButton(
-              onPressed: onToggleAlarm,
-              tooltip: 'Будильник на запись',
-              icon: Icon(
-                item.alarmEnabled ? Icons.alarm_on : Icons.alarm_off,
-                color: item.alarmEnabled
-                    ? const Color(0xFFE5B8C8)
-                    : Colors.white38,
-                size: 28,
+          FilledButton.tonal(
+            onPressed: onClear,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2C2C2E),
+              foregroundColor: const Color(0xFFFF375F),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
+            child: const Text('Убрать'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String title;
+  final String subtitle;
+
+  const _SectionTitle({required this.title, required this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          style: const TextStyle(fontSize: 13, color: Color(0xFF98989F)),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyCard extends StatelessWidget {
+  final String text;
+
+  const _EmptyCard({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 14,
+          height: 1.4,
+          color: Color(0xFF98989F),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScheduleTile extends StatelessWidget {
+  final BookingItem item;
+  final bool isArchive;
+
+  const _ScheduleTile({required this.item, this.isArchive = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final dateStr = DateFormat('dd.MM • HH:mm').format(item.dateTime);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2C2C2E),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              dateStr,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFFF375F),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.clientName,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.phone,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF98989F),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Чек ${item.fullPrice.toStringAsFixed(0)} → Твои ${item.masterAmount.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isArchive && item.alarmEnabled)
+            const Icon(Icons.alarm, color: Color(0xFFFF375F), size: 20),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlarmControlCard extends StatelessWidget {
+  final BookingItem item;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<AlarmMode> onSelectMode;
+  final VoidCallback onPickCustomTime;
+
+  const _AlarmControlCard({
+    required this.item,
+    required this.onToggle,
+    required this.onSelectMode,
+    required this.onPickCustomTime,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ringTime = item.effectiveAlarmTime;
+    final ringLabel = ringTime != null
+        ? 'Сигнал в ${DateFormat('HH:mm').format(ringTime)}'
+        : 'Отключён';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${item.clientName} • ${DateFormat('HH:mm').format(item.dateTime)}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      ringLabel,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: item.alarmEnabled
+                            ? const Color(0xFFFF375F)
+                            : const Color(0xFF98989F),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: item.alarmEnabled,
+                activeColor: const Color(0xFFFF375F),
+                onChanged: onToggle,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: AlarmMode.values.map((mode) {
+              final selected = item.alarmMode == mode;
+              final chipText = mode == AlarmMode.customTime &&
+                      item.customAlarmTime != null
+                  ? 'Своё (${DateFormat('HH:mm').format(item.customAlarmTime!)})'
+                  : mode.label;
+
+              return ChoiceChip(
+                label: Text(chipText),
+                selected: selected,
+                selectedColor: const Color(0xFFFF375F),
+                backgroundColor: const Color(0xFF2C2C2E),
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: selected ? Colors.white : const Color(0xFFE5E5EA),
+                ),
+                onSelected: (_) => onSelectMode(mode),
+              );
+            }).toList(),
+          ),
+          if (item.alarmMode == AlarmMode.customTime) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: onPickCustomTime,
+              icon: const Icon(Icons.schedule, size: 16),
+              label: const Text('Выбрать другое время будильника'),
+            ),
+          ],
         ],
       ),
     );
@@ -661,12 +862,23 @@ class _CreateBookingSheet extends StatefulWidget {
 }
 
 class _CreateBookingSheetState extends State<_CreateBookingSheet> {
-  DateTime _date = DateTime.now();
-  TimeOfDay _time = const TimeOfDay(hour: 12, minute: 0);
+  late DateTime _date;
+  late TimeOfDay _time;
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   bool _alarmEnabled = false;
+  AlarmMode _alarmMode = AlarmMode.before20Min;
+  TimeOfDay _customTime = const TimeOfDay(hour: 10, minute: 0);
+
+  @override
+  void initState() {
+    super.initState();
+    final plusHour = DateTime.now().add(const Duration(hours: 1));
+    _date = DateTime(plusHour.year, plusHour.month, plusHour.day);
+    _time = TimeOfDay(hour: plusHour.hour, minute: plusHour.minute);
+    _customTime = TimeOfDay(hour: plusHour.hour, minute: plusHour.minute);
+  }
 
   @override
   void dispose() {
@@ -701,6 +913,20 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
     if (picked != null) setState(() => _time = picked);
   }
 
+  Future<void> _pickCustomAlarm() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _customTime,
+    );
+    if (picked != null) {
+      setState(() {
+        _customTime = picked;
+        _alarmMode = AlarmMode.customTime;
+        _alarmEnabled = true;
+      });
+    }
+  }
+
   void _submit() {
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
@@ -708,7 +934,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
 
     if (name.isEmpty || phone.isEmpty || price <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Заполни имя, номер телефона и цену')),
+        const SnackBar(content: Text('Укажи имя, телефон и цену')),
       );
       return;
     }
@@ -721,6 +947,14 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
       _time.minute,
     );
 
+    final customDt = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _customTime.hour,
+      _customTime.minute,
+    );
+
     Navigator.pop(
       context,
       BookingItem(
@@ -731,6 +965,8 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
         fullPrice: price,
         masterAmount: price * 0.6,
         alarmEnabled: _alarmEnabled,
+        alarmMode: _alarmMode,
+        customAlarmTime: customDt,
       ),
     );
   }
@@ -740,7 +976,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 22),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, bottomInset + 20),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -749,15 +985,15 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
             const Text(
               'Новая запись',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today, size: 16),
+                    icon: const Icon(Icons.calendar_today, size: 15),
                     label: Text(DateFormat('dd.MM.yyyy').format(_date)),
                   ),
                 ),
@@ -765,75 +1001,119 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _pickTime,
-                    icon: const Icon(Icons.access_time, size: 16),
+                    icon: const Icon(Icons.access_time, size: 15),
                     label: Text(_time.format(context)),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextField(
               controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Имя',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: 'Имя клиента',
+                filled: true,
+                fillColor: const Color(0xFF2C2C2E),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextField(
               controller: _phoneCtrl,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Номер телефона',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: 'Телефон',
+                filled: true,
+                fillColor: const Color(0xFF2C2C2E),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextField(
               controller: _priceCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Цена (полная сумма)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: 'Полная цена',
+                filled: true,
+                fillColor: const Color(0xFF2C2C2E),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                               borderSide: BorderSide.none,
+                ),
               ),
             ),
             const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.06),
+                color: const Color(0xFF2C2C2E),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
-                'Результат (−40% салон): ${_masterResult.toStringAsFixed(0)}',
+                'Твои (−40% салон): ${_masterResult.toStringAsFixed(0)}',
                 style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFE5B8C8),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFFF375F),
                 ),
               ),
             ),
-            SwitchListTile(
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Будильник на запись (по желанию)'),
-              subtitle:
-                  const Text('Уведомление за 20 минут придёт автоматически'),
+              activeColor: const Color(0xFFFF375F),
+              title: const Text('Включить будильник'),
+              subtitle: const Text('Настроить точное время можно и во вкладке «Будильник»'),
               value: _alarmEnabled,
-              onChanged: (val) => setState(() => _alarmEnabled = val),
+              onChanged: (v) => setState(() => _alarmEnabled = v),
             ),
-            const SizedBox(height: 10),
+            if (_alarmEnabled) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: AlarmMode.values.map((m) {
+                  final selected = _alarmMode == m;
+                  final text = m == AlarmMode.customTime
+                      ? 'Своё (${_customTime.format(context)})'
+                      : m.label;
+                  return ChoiceChip(
+                    label: Text(text),
+                    selected: selected,
+                    selectedColor: const Color(0xFFFF375F),
+                    backgroundColor: const Color(0xFF2C2C2E),
+                    onSelected: (_) {
+                      if (m == AlarmMode.customTime) {
+                        _pickCustomAlarm();
+                      } else {
+                        setState(() => _alarmMode = m);
+                      }
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
             FilledButton(
               onPressed: _submit,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                backgroundColor: const Color(0xFF9C7CF4),
+                backgroundColor: const Color(0xFFFF375F),
                 foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
               child: const Text(
-                'Создать запись',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                'Сохранить запись',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
             ),
           ],
