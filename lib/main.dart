@@ -1,21 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz;
-import 'package:timezone/timezone.dart' as tz;
-import 'dart:async';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  
-  // Настройка уведомлений
-  tz.initializeTimeZones();
-  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-  const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
-  const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
-  await flutterLocalNotificationsPlugin.initialize(initializationSettings);
-
+void main() {
   runApp(const ManicureApp());
 }
 
@@ -28,7 +15,7 @@ class Appointment {
   int totalClient;
   int totalMaster;
   bool isArchived;
-  int archiveDate; // Дата архивации (для удаления через 30 дней)
+  int archiveDate;
   
   Appointment({
     required this.id,
@@ -88,7 +75,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   List<Appointment> appointments = [];
-  int walletBalance = 0; // Твой личный кошелек
+  int walletBalance = 0;
   bool isLoading = true;
 
   @override
@@ -99,18 +86,15 @@ class _MainScreenState extends State<MainScreen> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
-    
     String? apptsJson = prefs.getString('appointments_v2');
     if (apptsJson != null) {
       List<dynamic> decoded = jsonDecode(apptsJson);
       appointments = decoded.map((e) => Appointment.fromJson(e)).toList();
       
-      // Удаляем старые записи из архива (старше 30 дней)
       int now = DateTime.now().millisecondsSinceEpoch;
       int thirtyDays = 30 * 24 * 60 * 60 * 1000;
       appointments.removeWhere((a) => a.isArchived && (now - a.archiveDate > thirtyDays));
     }
-    
     walletBalance = prefs.getInt('walletBalance') ?? 0;
     setState(() => isLoading = false);
   }
@@ -121,53 +105,11 @@ class _MainScreenState extends State<MainScreen> {
     await prefs.setInt('walletBalance', walletBalance);
   }
 
-  // Установка уведомления за 20 минут
-  Future<void> _scheduleNotification(Appointment appt) async {
-    try {
-      // Парсим дату и время
-      List<String> dateParts = appt.date.split('.');
-      List<String> timeParts = appt.time.split(':');
-      if (dateParts.length != 3 || timeParts.length != 2) return;
-
-      int day = int.parse(dateParts[0]);
-      int month = int.parse(dateParts[1]);
-      int year = int.parse(dateParts[2]);
-      int hour = int.parse(timeParts[0]);
-      int minute = int.parse(timeParts[1]);
-
-      // Вычитаем 20 минут
-      DateTime now = DateTime.now();
-      DateTime scheduledDate = DateTime(year, month, day, hour, minute).subtract(const Duration(minutes: 20));
-      
-      // Если время уже прошло, не ставим
-      if (scheduledDate.isBefore(now)) return;
-
-      final FlutterLocalNotificationsPlugin fln = FlutterLocalNotificationsPlugin();
-      await fln.zonedSchedule(
-        appt.id.hashCode,
-        'Скоро запись! ✨',
-        'Клиент: ${appt.name}\nВремя: ${appt.time}',
-        tz.TZDateTime.from(scheduledDate, tz.local),
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'manicure_channel', 'Записи',
-            importance: Importance.max,
-            priority: Priority.high,
-          ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      );
-    } catch (e) {
-      print('Ошибка уведомления: $e');
-    }
-  }
-
   void _markAsDone(Appointment appt) {
     setState(() {
       appt.isArchived = true;
       appt.archiveDate = DateTime.now().millisecondsSinceEpoch;
-      walletBalance += appt.totalMaster; // Деньги идут в кошелек
+      walletBalance += appt.totalMaster;
       _saveData();
     });
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Запись завершена! Деньги в кошельке.')));
@@ -190,7 +132,6 @@ class _MainScreenState extends State<MainScreen> {
           child: isLoading ? const Center(child: CircularProgressIndicator()) : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Шапка с балансом
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
                 child: Row(
@@ -289,21 +230,12 @@ class _MainScreenState extends State<MainScreen> {
                   ),
                   Row(
                     children: [
-                      if (!isArchiveTab) ...[
-                        IconButton(
-                          icon: const Icon(Icons.alarm, color: Colors.orangeAccent),
-                          tooltip: 'Установить будильник',
-                          onPressed: () {
-                            // Здесь в будущем можно вызывать будильник телефона
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Функция будильника добавится в следующем обновлении!')));
-                          },
-                        ),
+                      if (!isArchiveTab)
                         IconButton(
                           icon: const Icon(Icons.check_circle_outline, color: Color(0xFF00E676)),
                           tooltip: 'Завершить (в архив)',
                           onPressed: () => _markAsDone(item),
                         ),
-                      ],
                       IconButton(
                         icon: const Icon(Icons.delete_outline, color: Color(0xFFFF4C7D)),
                         onPressed: () {
@@ -383,7 +315,7 @@ class _MainScreenState extends State<MainScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6B4CFF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
             onPressed: () {
               int total = int.tryParse(priceController.text) ?? 0;
-              int master = (total * 0.6).toInt(); // Вычитаем 40% салона (остается 60%)
+              int master = (total * 0.6).toInt(); // Вычитаем 40% салона
 
               if (nameController.text.isEmpty || total == 0) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Заполните имя и сумму')));
@@ -403,7 +335,6 @@ class _MainScreenState extends State<MainScreen> {
               setState(() {
                 appointments.add(newAppt);
                 _saveData();
-                _scheduleNotification(newAppt); // Ставим уведомление
               });
               Navigator.pop(context);
             },
