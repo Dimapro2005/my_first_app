@@ -239,7 +239,8 @@ class AppSettings {
     this.darkMode = false,
   });
 
-  double get masterFactor => ((100.0 - salonPercent).clamp(0.0, 100.0)) / 100.0;
+  double get masterFactor =>
+      ((100.0 - salonPercent).clamp(0.0, 100.0)) / 100.0;
 
   AppSettings copyWith({double? salonPercent, bool? darkMode}) => AppSettings(
         salonPercent: salonPercent ?? this.salonPercent,
@@ -252,18 +253,21 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        salonPercent: ((json['salonPercent'] as num?)?.toDouble() ?? 40.0)
-            .clamp(0.0, 90.0),
+        salonPercent:
+            ((json['salonPercent'] as num?)?.toDouble() ?? 40.0).clamp(0.0, 90.0),
         darkMode: (json['darkMode'] as bool?) ?? false,
       );
 }
 
-String normalizePhoneKey(String raw) => raw.replaceAll(RegExp(r'[^0-9]'), '');
+String normalizePhoneKey(String raw) =>
+    raw.replaceAll(RegExp(r'[^0-9]'), '');
 
 class PhoneHelper {
-  static const MethodChannel _channel = MethodChannel('manicure_app/native');
+  static const MethodChannel _channel =
+      MethodChannel('manicure_app/native');
 
-  static Future<void> copyAndCall(BuildContext context, String phone) async {
+  static Future<void> copyAndCall(
+      BuildContext context, String phone) async {
     final clean = phone.trim();
     if (clean.isEmpty) return;
 
@@ -285,7 +289,8 @@ class PhoneHelper {
 }
 
 class NotificationService {
-  static const MethodChannel _channel = MethodChannel('manicure_app/native');
+  static const MethodChannel _channel =
+      MethodChannel('manicure_app/native');
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
@@ -387,7 +392,8 @@ class NotificationService {
       barrierLabel: 'alarm',
       transitionDuration: const Duration(milliseconds: 240),
       pageBuilder: (ctx, _, __) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: Text(title),
         content: Text(body),
         actions: [
@@ -405,7 +411,8 @@ class NotificationService {
         ],
       ),
       transitionBuilder: (ctx, anim, _, child) {
-        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        final curved =
+            CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
         return FadeTransition(
           opacity: curved,
           child: ScaleTransition(
@@ -439,7 +446,7 @@ class AppStorage {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
       return decoded
-          .whereType()
+          .whereType<Map>()
           .map((e) => BookingItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
@@ -473,7 +480,7 @@ class AppStorage {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
       return decoded
-          .whereType()
+          .whereType<Map>()
           .map((e) => WalletPoint.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
@@ -552,10 +559,10 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
           surface: const Color(0xFFFFFFFF),
         ),
         scaffoldBackgroundColor: const Color(0xFFF2F2F7),
-        pageTransitionsTheme: const PageTransitionsTheme(
+        pageTransitionsTheme: PageTransitionsTheme(
           builders: {
-            TargetPlatform.android: const CupertinoPageTransitionsBuilder(),
-            TargetPlatform.iOS: const CupertinoPageTransitionsBuilder(),
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           },
         ),
       ),
@@ -568,10 +575,10 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
           surface: const Color(0xFF1C1C1E),
         ),
         scaffoldBackgroundColor: const Color(0xFF000000),
-        pageTransitionsTheme: const PageTransitionsTheme(
+        pageTransitionsTheme: PageTransitionsTheme(
           builders: {
-            TargetPlatform.android: const CupertinoPageTransitionsBuilder(),
-            TargetPlatform.iOS: const CupertinoPageTransitionsBuilder(),
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           },
         ),
       ),
@@ -617,12 +624,14 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     }
   }
 
-  Future<void> _recordWalletPoint(double newBalance, String label) async {
+  Future<void> _recordWalletPoint(
+      double newBalance, String label) async {
     final next = [
       ..._walletHistory,
       WalletPoint(time: DateTime.now(), balance: newBalance, label: label),
     ];
-    final trimmed = next.length > 60 ? next.sublist(next.length - 60) : next;
+    final trimmed =
+        next.length > 60 ? next.sublist(next.length - 60) : next;
     await AppStorage.saveWalletHistory(trimmed);
     if (mounted) {
       setState(() => _walletHistory = trimmed);
@@ -639,7 +648,10 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     if (initial && mounted) {
       ManicureNotebookApp.of(context)?.setDarkMode(sett.darkMode);
       _walletHistory = history.isEmpty
-          ? [WalletPoint(time: DateTime.now(), balance: wallet, label: 'Старт')]
+          ? [
+              WalletPoint(
+                  time: DateTime.now(), balance: wallet, label: 'Старт')
+            ]
           : history;
     }
 
@@ -736,8 +748,9 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           .where((s) => s.isNotEmpty)
           .toList();
 
-      final countedItems =
-          items.where((i) => i.archiveStatus != ArchiveStatus.noShow).toList();
+      final countedItems = items
+          .where((i) => i.archiveStatus != ArchiveStatus.noShow)
+          .toList();
       final earned =
           countedItems.fold<double>(0.0, (sum, i) => sum + i.masterAmount);
 
@@ -781,7 +794,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     );
   }
 
-  Future<void> _createBooking() async {
+  Future<void> createBooking() async {
     final created = await showModalBottomSheet<BookingItem>(
       context: context,
       isScrollControlled: true,
@@ -811,7 +824,8 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     await AppStorage.saveBookings(nextList);
     await AppStorage.saveWalletBalance(nextWallet);
     if (alreadyPassed) {
-      await _recordWalletPoint(nextWallet, 'Запись: ${savedItem.clientName}');
+      await _recordWalletPoint(
+          nextWallet, 'Запись: ${savedItem.clientName}');
     } else {
       await NotificationService.syncBooking(savedItem);
     }
@@ -853,8 +867,9 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
         }
         return b.copyWith(
           isArchived: true,
-          archiveStatus:
-              isNoShow ? ArchiveStatus.noShow : ArchiveStatus.deletedManual,
+          archiveStatus: isNoShow
+              ? ArchiveStatus.noShow
+              : ArchiveStatus.deletedManual,
           alarmEnabled: false,
           paidToBalance: false,
         );
@@ -1007,7 +1022,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     setState(() => _walletBalance = result);
   }
 
-  Future<void> _openSettings() async {
+  Future<void> openSettings() async {
     final updated = await showModalBottomSheet<AppSettings>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -1269,14 +1284,14 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           ),
           IconButton(
             tooltip: 'Настройки',
-            onPressed: _openSettings,
+            onPressed: openSettings,
             icon: const Icon(Icons.settings_outlined),
           ),
         ],
       ),
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
-              onPressed: _createBooking,
+              onPressed: createBooking,
               backgroundColor: const Color(0xFFFF2D55),
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
@@ -1305,7 +1320,8 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           ),
           NavigationDestination(
             icon: const Icon(Icons.contacts_outlined),
-            selectedIcon: const Icon(Icons.contacts, color: Color(0xFFFF2D55)),
+            selectedIcon:
+                const Icon(Icons.contacts, color: Color(0xFFFF2D55)),
             label: 'Клиенты (${activeClients.length})',
           ),
           NavigationDestination(
@@ -1323,7 +1339,8 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           ),
           NavigationDestination(
             icon: const Icon(Icons.history_outlined),
-            selectedIcon: const Icon(Icons.history, color: Color(0xFFFF2D55)),
+            selectedIcon:
+                const Icon(Icons.history, color: Color(0xFFFF2D55)),
             label: 'Архив (${archive.length})',
           ),
         ],
@@ -1518,8 +1535,8 @@ class _WalletChartPainter extends CustomPainter {
       final x = points.length == 1
           ? size.width / 2
           : (index / (points.length - 1)) * size.width;
-      final norm = ((points[index].balance - minVal) / (maxVal - minVal))
-          .clamp(0.0, 1.0);
+      final norm =
+          ((points[index].balance - minVal) / (maxVal - minVal)).clamp(0.0, 1.0);
       final targetY = padTop + (1.0 - norm) * usableH;
       final baselineY = padTop + usableH;
       final y = baselineY + (targetY - baselineY) * progress;
@@ -1662,7 +1679,8 @@ class _ScheduleTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         onTap: onTap,
         leading: Container(
@@ -1674,7 +1692,9 @@ class _ScheduleTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
-            isArchive ? DateFormat('dd.MM').format(item.dateTime) : timeStr,
+            isArchive
+                ? DateFormat('dd.MM').format(item.dateTime)
+                : timeStr,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -1721,7 +1741,8 @@ class _ScheduleTile extends StatelessWidget {
                 'О клиенте: ${item.clientInfo}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                style:
+                    const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
               ),
             ],
             if (item.treatmentNote.isNotEmpty) ...[
@@ -1830,13 +1851,15 @@ class _ClientCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'О клиенте: ${client.clientInfo}',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF8E8E93)),
                   ),
                 ],
                 const SizedBox(height: 4),
                 Text(
                   'Визитов: ${client.visitsCount} • Всего: ${client.totalEarned.toStringAsFixed(0)}',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                  style: const TextStyle(
+                      fontSize: 12, color: Color(0xFF8E8E93)),
                 ),
                 if (client.lastNote.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -1999,7 +2022,8 @@ class _BookingDetailsSheet extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Статус: ${item.archiveStatus.label}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
           const SizedBox(height: 10),
@@ -2284,7 +2308,8 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(context: context, initialTime: _time);
+    final picked =
+        await showTimePicker(context: context, initialTime: _time);
     if (picked != null) setState(() => _time = picked);
   }
 
