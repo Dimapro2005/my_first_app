@@ -15,5 +15,9 @@ void main() {
 }
 EOF
 
+if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
+  flutter create --platforms=android --project-name manicure_app .
+fi
+
 flutter pub get
 flutter build apk --release
