@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -366,6 +365,8 @@ class NotificationService {
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
       );
     } catch (_) {}
   }
@@ -380,10 +381,13 @@ class NotificationService {
     } catch (_) {}
 
     if (!context.mounted) return;
-    await showDialog<void>(
+    await showGeneralDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      barrierDismissible: true,
+      barrierLabel: 'alarm',
+      transitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (ctx, _, __) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: Text(title),
         content: Text(body),
         actions: [
@@ -400,6 +404,16 @@ class NotificationService {
           ),
         ],
       ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -411,11 +425,11 @@ class NotificationService {
 }
 
 class AppStorage {
-  static const _kBookings = 'manicure_bookings_v3';
-  static const _kWallet = 'manicure_wallet_v3';
-  static const _kHistory = 'manicure_wallet_history_v3';
-  static const _kSettings = 'manicure_settings_v3';
-  static const _kBlocked = 'manicure_blocked_phones_v3';
+  static const _kBookings = 'manicure_bookings_v4';
+  static const _kWallet = 'manicure_wallet_v4';
+  static const _kHistory = 'manicure_wallet_history_v4';
+  static const _kSettings = 'manicure_settings_v4';
+  static const _kBlocked = 'manicure_blocked_phones_v4';
 
   static Future<List<BookingItem>> loadBookings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -538,6 +552,12 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
           surface: const Color(0xFFFFFFFF),
         ),
         scaffoldBackgroundColor: const Color(0xFFF2F2F7),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
@@ -548,6 +568,12 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
           surface: const Color(0xFF1C1C1E),
         ),
         scaffoldBackgroundColor: const Color(0xFF000000),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
       ),
       home: const MasterHomeScreen(),
     );
@@ -570,22 +596,17 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
   List<WalletPoint> _walletHistory = [];
   AppSettings _settings = const AppSettings();
   Set<String> _blockedPhones = {};
-  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadAndSync(initial: true);
-    _ticker = Timer.periodic(const Duration(seconds: 20), (_) {
-      _loadAndSync(initial: false);
-    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _ticker?.cancel();
     super.dispose();
   }
 
@@ -626,6 +647,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     bool changed = false;
     bool walletChanged = false;
     final nextList = <BookingItem>[];
+    final dueAlarms = <BookingItem>[];
 
     for (final item in list) {
       var current = item;
@@ -636,20 +658,10 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           !current.alarmFired &&
           alarmAt != null &&
           !alarmAt.isAfter(now) &&
-          now.difference(alarmAt) <= const Duration(minutes: 10)) {
+          now.difference(alarmAt) <= const Duration(minutes: 15)) {
         current = current.copyWith(alarmFired: true);
         changed = true;
-        if (mounted) {
-          unawaited(
-            NotificationService.triggerAlarmNow(
-              context,
-              title: 'Будильник • ${current.clientName}',
-              body: current.treatmentNote.isNotEmpty
-                  ? '${current.treatmentNote} • Запись в ${DateFormat('HH:mm').format(current.dateTime)}'
-                  : 'Запись в ${DateFormat('HH:mm').format(current.dateTime)}',
-            ),
-          );
-        }
+        dueAlarms.add(current);
       }
 
       if (!current.isArchived && !current.dateTime.isAfter(now)) {
@@ -686,6 +698,17 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
       _blockedPhones = blocked;
       _loading = false;
     });
+
+    for (final alarmItem in dueAlarms) {
+      if (!mounted) break;
+      await NotificationService.triggerAlarmNow(
+        context,
+        title: 'Будильник • ${alarmItem.clientName}',
+        body: alarmItem.treatmentNote.isNotEmpty
+            ? '${alarmItem.treatmentNote} • Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}'
+            : 'Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}',
+      );
+    }
   }
 
   List<ClientProfile> _buildClients(
@@ -1000,6 +1023,203 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     setState(() => _settings = updated);
   }
 
+  Widget _buildTabContent({
+    required List<BookingItem> upcoming,
+    required List<BookingItem> archive,
+    required List<ClientProfile> activeClients,
+    required List<ClientProfile> blockedClients,
+    required int completedCount,
+  }) {
+    switch (_tabIndex) {
+      case 0:
+        return Column(
+          key: const ValueKey('tab_0'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'Предстоящие записи',
+              subtitle:
+                  'Нажми на запись, чтобы открыть описание или отправить в архив',
+            ),
+            const SizedBox(height: 10),
+            if (upcoming.isEmpty)
+              const _EmptyCard(
+                text:
+                    'Пока нет предстоящих записей.\nНажми «+ Запись», чтобы добавить клиента.',
+              )
+            else
+              ...upcoming.asMap().entries.map(
+                    (entry) => _AnimatedEntry(
+                      index: entry.key,
+                      child: _ScheduleTile(
+                        item: entry.value,
+                        onTap: () => _openBookingDetails(entry.value),
+                        onPhoneTap: () =>
+                            PhoneHelper.copyAndCall(context, entry.value.phone),
+                      ),
+                    ),
+                  ),
+          ],
+        );
+      case 1:
+        return Column(
+          key: const ValueKey('tab_1'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'Режим будильника',
+              subtitle: 'Включи нужную запись и выбери время сигнала',
+            ),
+            const SizedBox(height: 10),
+            if (upcoming.isEmpty)
+              const _EmptyCard(
+                text:
+                    'Нет активных записей для будильника.\nСоздай запись во вкладке «Записи».',
+              )
+            else
+              ...upcoming.asMap().entries.map(
+                    (entry) {
+                      final b = entry.value;
+                      return _AnimatedEntry(
+                        index: entry.key,
+                        child: _AlarmControlCard(
+                          item: b,
+                          onToggle: (val) => _updateBooking(
+                            b.copyWith(alarmEnabled: val, alarmFired: false),
+                          ),
+                          onSelectMode: (mode) {
+                            if (mode == AlarmMode.customTime) {
+                              _pickCustomAlarmTime(b);
+                            } else {
+                              _updateBooking(
+                                b.copyWith(
+                                  alarmEnabled: true,
+                                  alarmMode: mode,
+                                  alarmFired: false,
+                                ),
+                              );
+                            }
+                          },
+                          onPickCustomTime: () => _pickCustomAlarmTime(b),
+                        ),
+                      );
+                    },
+                  ),
+          ],
+        );
+      case 2:
+        return Column(
+          key: const ValueKey('tab_2'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'База клиентов',
+              subtitle: 'Добавляются только записи с номером телефона',
+            ),
+            const SizedBox(height: 10),
+            if (activeClients.isEmpty)
+              const _EmptyCard(
+                text:
+                    'Активных клиентов с номером пока нет.\nУкажи номер при записи — клиент появится здесь.',
+              )
+            else
+              ...activeClients.asMap().entries.map(
+                    (entry) => _AnimatedEntry(
+                      index: entry.key,
+                      child: _ClientCard(
+                        client: entry.value,
+                        onCall: () =>
+                            PhoneHelper.copyAndCall(context, entry.value.phone),
+                        onToggleBlock: () => _toggleBlockClient(entry.value),
+                      ),
+                    ),
+                  ),
+          ],
+        );
+      case 3:
+        return Column(
+          key: const ValueKey('tab_3'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'Чёрный список',
+              subtitle: 'Заблокированные контакты клиентов',
+            ),
+            const SizedBox(height: 10),
+            if (blockedClients.isEmpty)
+              const _EmptyCard(
+                text:
+                    'Чёрный список пуст.\nНажми кнопку блокировки рядом со звонком у клиента.',
+              )
+            else
+              ...blockedClients.asMap().entries.map(
+                    (entry) => _AnimatedEntry(
+                      index: entry.key,
+                      child: _ClientCard(
+                        client: entry.value,
+                        onCall: () =>
+                            PhoneHelper.copyAndCall(context, entry.value.phone),
+                        onToggleBlock: () => _toggleBlockClient(entry.value),
+                      ),
+                    ),
+                  ),
+          ],
+        );
+      case 4:
+        return Column(
+          key: const ValueKey('tab_4'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'Кошелёк',
+              subtitle: 'Чистая прибыль мастера и график изменения баланса',
+            ),
+            const SizedBox(height: 10),
+            _AnimatedEntry(
+              index: 0,
+              child: _WalletCard(
+                balance: _walletBalance,
+                salonPercent: _settings.salonPercent,
+                completedVisits: completedCount,
+                history: _walletHistory,
+                onEdit: _editWalletWithPin,
+              ),
+            ),
+          ],
+        );
+      default:
+        return Column(
+          key: const ValueKey('tab_5'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle(
+              title: 'Архив записей',
+              subtitle: 'Дата визита, статус и отметка «Клиент не пришёл»',
+            ),
+            const SizedBox(height: 10),
+            if (archive.isEmpty)
+              const _EmptyCard(
+                text:
+                    'Архив пуст.\nВыполненные и удалённые записи появятся здесь.',
+              )
+            else
+              ...archive.asMap().entries.map(
+                    (entry) => _AnimatedEntry(
+                      index: entry.key,
+                      child: _ScheduleTile(
+                        item: entry.value,
+                        isArchive: true,
+                        onTap: () => _openBookingDetails(entry.value),
+                        onPhoneTap: () =>
+                            PhoneHelper.copyAndCall(context, entry.value.phone),
+                      ),
+                    ),
+                  ),
+          ],
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final upcoming = _bookings.where((b) => !b.isArchived).toList()
@@ -1030,10 +1250,16 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
               ManicureNotebookApp.of(context)?.setDarkMode(next.darkMode);
               if (mounted) setState(() => _settings = next);
             },
-            icon: Icon(
-              _settings.darkMode
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, anim) =>
+                  RotationTransition(turns: anim, child: child),
+              child: Icon(
+                _settings.darkMode
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                key: ValueKey(_settings.darkMode),
+              ),
             ),
           ),
           IconButton(
@@ -1110,143 +1336,58 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
                   children: [
-                    if (_tabIndex == 0) ...[
-                      const _SectionTitle(
-                        title: 'Предстоящие записи',
-                        subtitle:
-                            'Нажми на запись, чтобы открыть описание или отправить в архив',
-                      ),
-                      const SizedBox(height: 10),
-                      if (upcoming.isEmpty)
-                        const _EmptyCard(
-                          text:
-                              'Пока нет предстоящих записей.\nНажми «+ Запись», чтобы добавить клиента.',
-                        )
-                      else
-                        ...upcoming.map(
-                          (b) => _ScheduleTile(
-                            item: b,
-                            onTap: () => _openBookingDetails(b),
-                            onPhoneTap: () =>
-                                PhoneHelper.copyAndCall(context, b.phone),
-                          ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.02),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
                         ),
-                    ] else if (_tabIndex == 1) ...[
-                      const _SectionTitle(
-                        title: 'Режим будильника',
-                        subtitle: 'Включи нужную запись и выбери время сигнала',
                       ),
-                      const SizedBox(height: 10),
-                      if (upcoming.isEmpty)
-                        const _EmptyCard(
-                          text:
-                              'Нет активных записей для будильника.\nСоздай запись во вкладке «Записи».',
-                        )
-                      else
-                        ...upcoming.map(
-                          (b) => _AlarmControlCard(
-                            item: b,
-                            onToggle: (val) => _updateBooking(
-                              b.copyWith(alarmEnabled: val, alarmFired: false),
-                            ),
-                            onSelectMode: (mode) {
-                              if (mode == AlarmMode.customTime) {
-                                _pickCustomAlarmTime(b);
-                              } else {
-                                _updateBooking(
-                                  b.copyWith(
-                                    alarmEnabled: true,
-                                    alarmMode: mode,
-                                    alarmFired: false,
-                                  ),
-                                );
-                              }
-                            },
-                            onPickCustomTime: () => _pickCustomAlarmTime(b),
-                          ),
-                        ),
-                    ] else if (_tabIndex == 2) ...[
-                      const _SectionTitle(
-                        title: 'База клиентов',
-                        subtitle:
-                            'Добавляются только записи с номером телефона',
+                      child: _buildTabContent(
+                        upcoming: upcoming,
+                        archive: archive,
+                        activeClients: activeClients,
+                        blockedClients: blockedClients,
+                        completedCount: completedCount,
                       ),
-                      const SizedBox(height: 10),
-                      if (activeClients.isEmpty)
-                        const _EmptyCard(
-                          text:
-                              'Активных клиентов с номером пока нет.\nУкажи номер при записи — клиент появится здесь.',
-                        )
-                      else
-                        ...activeClients.map(
-                          (c) => _ClientCard(
-                            client: c,
-                            onCall: () =>
-                                PhoneHelper.copyAndCall(context, c.phone),
-                            onToggleBlock: () => _toggleBlockClient(c),
-                          ),
-                        ),
-                    ] else if (_tabIndex == 3) ...[
-                      const _SectionTitle(
-                        title: 'Чёрный список',
-                        subtitle: 'Заблокированные контакты клиентов',
-                      ),
-                      const SizedBox(height: 10),
-                      if (blockedClients.isEmpty)
-                        const _EmptyCard(
-                          text:
-                              'Чёрный список пуст.\nНажми кнопку блокировки рядом со звонком у клиента.',
-                        )
-                      else
-                        ...blockedClients.map(
-                          (c) => _ClientCard(
-                            client: c,
-                            onCall: () =>
-                                PhoneHelper.copyAndCall(context, c.phone),
-                            onToggleBlock: () => _toggleBlockClient(c),
-                          ),
-                        ),
-                    ] else if (_tabIndex == 4) ...[
-                      const _SectionTitle(
-                        title: 'Кошелёк',
-                        subtitle:
-                            'Чистая прибыль мастера и график изменения баланса',
-                      ),
-                      const SizedBox(height: 10),
-                      _WalletCard(
-                        balance: _walletBalance,
-                        salonPercent: _settings.salonPercent,
-                        completedVisits: completedCount,
-                        history: _walletHistory,
-                        onEdit: _editWalletWithPin,
-                      ),
-                    ] else ...[
-                      const _SectionTitle(
-                        title: 'Архив записей',
-                        subtitle:
-                            'Дата визита, статус и отметка «Клиент не пришёл»',
-                      ),
-                      const SizedBox(height: 10),
-                      if (archive.isEmpty)
-                        const _EmptyCard(
-                          text:
-                              'Архив пуст.\nВыполненные и удалённые записи появятся здесь.',
-                        )
-                      else
-                        ...archive.map(
-                          (b) => _ScheduleTile(
-                            item: b,
-                            isArchive: true,
-                            onTap: () => _openBookingDetails(b),
-                            onPhoneTap: () =>
-                                PhoneHelper.copyAndCall(context, b.phone),
-                          ),
-                        ),
-                    ],
+                    ),
                   ],
                 ),
               ),
       ),
+    );
+  }
+}
+
+class _AnimatedEntry extends StatelessWidget {
+  final int index;
+  final Widget child;
+
+  const _AnimatedEntry({required this.index, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final delayMs = (index * 35).clamp(0, 240);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: 240 + delayMs),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, (1.0 - value) * 10),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -1291,12 +1432,16 @@ class _WalletCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            balance.toStringAsFixed(0),
-            style: const TextStyle(
-              fontSize: 36,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.6,
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: balance, end: balance),
+            duration: const Duration(milliseconds: 350),
+            builder: (context, animatedBalance, _) => Text(
+              animatedBalance.toStringAsFixed(0),
+              style: const TextStyle(
+                fontSize: 36,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -1329,8 +1474,16 @@ class _WalletCard extends StatelessWidget {
           SizedBox(
             height: 130,
             width: double.infinity,
-            child: CustomPaint(
-              painter: _WalletChartPainter(points: points),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutCubic,
+              builder: (context, progress, _) => CustomPaint(
+                painter: _WalletChartPainter(
+                  points: points,
+                  progress: progress,
+                ),
+              ),
             ),
           ),
         ],
@@ -1341,8 +1494,9 @@ class _WalletCard extends StatelessWidget {
 
 class _WalletChartPainter extends CustomPainter {
   final List<WalletPoint> points;
+  final double progress;
 
-  _WalletChartPainter({required this.points});
+  _WalletChartPainter({required this.points, this.progress = 1.0});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1366,7 +1520,9 @@ class _WalletChartPainter extends CustomPainter {
           : (index / (points.length - 1)) * size.width;
       final norm = ((points[index].balance - minVal) / (maxVal - minVal))
           .clamp(0.0, 1.0);
-      final y = padTop + (1.0 - norm) * usableH;
+      final targetY = padTop + (1.0 - norm) * usableH;
+      final baselineY = padTop + usableH;
+      final y = baselineY + (targetY - baselineY) * progress;
       return Offset(x, y);
     }
 
@@ -1422,7 +1578,7 @@ class _WalletChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WalletChartPainter oldDelegate) =>
-      oldDelegate.points != points;
+      oldDelegate.points != points || oldDelegate.progress != progress;
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -1507,6 +1663,7 @@ class _ScheduleTile extends StatelessWidget {
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         onTap: onTap,
         leading: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -2284,7 +2441,8 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            Container(
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: const Color(0xFFFF2D55).withValues(alpha: 0.1),
@@ -2307,35 +2465,44 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
               value: _alarmEnabled,
               onChanged: (v) => setState(() => _alarmEnabled = v),
             ),
-            if (_alarmEnabled) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: AlarmMode.values.map((m) {
-                  final selected = _alarmMode == m;
-                  final text = m == AlarmMode.customTime
-                      ? 'Своё (${_customTime.format(context)})'
-                      : m.label;
-                  return ChoiceChip(
-                    label: Text(text),
-                    selected: selected,
-                    selectedColor: const Color(0xFFFF2D55),
-                    labelStyle: TextStyle(
-                      color: selected ? Colors.white : null,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    onSelected: (_) {
-                      if (m == AlarmMode.customTime) {
-                        _pickCustomAlarm();
-                      } else {
-                        setState(() => _alarmMode = m);
-                      }
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-            ],
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: _alarmEnabled
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: AlarmMode.values.map((m) {
+                            final selected = _alarmMode == m;
+                            final text = m == AlarmMode.customTime
+                                ? 'Своё (${_customTime.format(context)})'
+                                : m.label;
+                            return ChoiceChip(
+                              label: Text(text),
+                              selected: selected,
+                              selectedColor: const Color(0xFFFF2D55),
+                              labelStyle: TextStyle(
+                                color: selected ? Colors.white : null,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              onSelected: (_) {
+                                if (m == AlarmMode.customTime) {
+                                  _pickCustomAlarm();
+                                } else {
+                                  setState(() => _alarmMode = m);
+                                }
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    )
+                  : const SizedBox.shrink(),
+            ),
             FilledButton(
               onPressed: _submit,
               style: FilledButton.styleFrom(
