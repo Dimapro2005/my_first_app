@@ -1,36 +1,59 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
+import 'dart:async';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  
+  // Настройка уведомлений
+  tz.initializeTimeZones();
+  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+  const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
+  await flutterLocalNotificationsPlugin.initialize(initializationSettings);
+
   runApp(const ManicureApp());
 }
 
-// --- МОДЕЛИ ДАННЫХ ---
-class Service {
-  String name;
-  int price;
-  bool selected;
-  Service({required this.name, required this.price, this.selected = false});
-
-  Map<String, dynamic> toJson() => {'name': name, 'price': price};
-  factory Service.fromJson(Map<String, dynamic> json) => Service(name: json['name'], price: json['price']);
-}
-
 class Appointment {
+  String id;
   String date;
   String time;
-  String servicesString;
+  String name;
+  String phone;
   int totalClient;
   int totalMaster;
-  Appointment({required this.date, required this.time, required this.servicesString, required this.totalClient, required this.totalMaster});
+  bool isArchived;
+  int archiveDate; // Дата архивации (для удаления через 30 дней)
+  
+  Appointment({
+    required this.id,
+    required this.date,
+    required this.time,
+    required this.name,
+    required this.phone,
+    required this.totalClient,
+    required this.totalMaster,
+    this.isArchived = false,
+    this.archiveDate = 0,
+  });
 
   Map<String, dynamic> toJson() => {
-    'date': date, 'time': time, 'servicesString': servicesString, 'totalClient': totalClient, 'totalMaster': totalMaster
+    'id': id, 'date': date, 'time': time, 'name': name, 'phone': phone,
+    'totalClient': totalClient, 'totalMaster': totalMaster, 
+    'isArchived': isArchived, 'archiveDate': archiveDate
   };
+
   factory Appointment.fromJson(Map<String, dynamic> json) => Appointment(
-    date: json['date'], time: json['time'], servicesString: json['servicesString'], 
-    totalClient: json['totalClient'], totalMaster: json['totalMaster']
+    id: json['id'], date: json['date'], time: json['time'], 
+    name: json['name'], phone: json['phone'],
+    totalClient: json['totalClient'], totalMaster: json['totalMaster'],
+    isArchived: json['isArchived'] ?? false, 
+    archiveDate: json['archiveDate'] ?? 0,
   );
 }
 
@@ -65,12 +88,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   List<Appointment> appointments = [];
-  List<Service> services = [
-    Service(name: 'Маникюр базовый', price: 500),
-    Service(name: 'Покрытие гель-лак', price: 400),
-    Service(name: 'Дизайн', price: 200),
-  ];
-  int shopPercent = 30;
+  int walletBalance = 0; // Твой личный кошелек
   bool isLoading = true;
 
   @override
@@ -82,54 +100,84 @@ class _MainScreenState extends State<MainScreen> {
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
     
-    // Загружаем записи
-    String? apptsJson = prefs.getString('appointments');
+    String? apptsJson = prefs.getString('appointments_v2');
     if (apptsJson != null) {
       List<dynamic> decoded = jsonDecode(apptsJson);
       appointments = decoded.map((e) => Appointment.fromJson(e)).toList();
+      
+      // Удаляем старые записи из архива (старше 30 дней)
+      int now = DateTime.now().millisecondsSinceEpoch;
+      int thirtyDays = 30 * 24 * 60 * 60 * 1000;
+      appointments.removeWhere((a) => a.isArchived && (now - a.archiveDate > thirtyDays));
     }
-
-    // Загружаем услуги
-    String? servicesJson = prefs.getString('services');
-    if (servicesJson != null) {
-      List<dynamic> decoded = jsonDecode(servicesJson);
-      services = decoded.map((e) => Service.fromJson(e)).toList();
-    }
-
-    // Загружаем процент
-    shopPercent = prefs.getInt('shopPercent') ?? 30;
-
-    setState(() {
-      isLoading = false;
-    });
+    
+    walletBalance = prefs.getInt('walletBalance') ?? 0;
+    setState(() => isLoading = false);
   }
 
   Future<void> _saveData() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('appointments', jsonEncode(appointments.map((e) => e.toJson()).toList()));
-    await prefs.setString('services', jsonEncode(services.map((e) => e.toJson()).toList()));
-    await prefs.setInt('shopPercent', shopPercent);
+    await prefs.setString('appointments_v2', jsonEncode(appointments.map((e) => e.toJson()).toList()));
+    await prefs.setInt('walletBalance', walletBalance);
   }
 
-  void _openSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => SettingsScreen(
-        services: services, 
-        shopPercent: shopPercent,
-        onSave: (newServices, newPercent) {
-          setState(() {
-            services = newServices;
-            shopPercent = newPercent;
-          });
-          _saveData();
-        }
-      )),
-    );
+  // Установка уведомления за 20 минут
+  Future<void> _scheduleNotification(Appointment appt) async {
+    try {
+      // Парсим дату и время
+      List<String> dateParts = appt.date.split('.');
+      List<String> timeParts = appt.time.split(':');
+      if (dateParts.length != 3 || timeParts.length != 2) return;
+
+      int day = int.parse(dateParts[0]);
+      int month = int.parse(dateParts[1]);
+      int year = int.parse(dateParts[2]);
+      int hour = int.parse(timeParts[0]);
+      int minute = int.parse(timeParts[1]);
+
+      // Вычитаем 20 минут
+      DateTime now = DateTime.now();
+      DateTime scheduledDate = DateTime(year, month, day, hour, minute).subtract(const Duration(minutes: 20));
+      
+      // Если время уже прошло, не ставим
+      if (scheduledDate.isBefore(now)) return;
+
+      final FlutterLocalNotificationsPlugin fln = FlutterLocalNotificationsPlugin();
+      await fln.zonedSchedule(
+        appt.id.hashCode,
+        'Скоро запись! ✨',
+        'Клиент: ${appt.name}\nВремя: ${appt.time}',
+        tz.TZDateTime.from(scheduledDate, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'manicure_channel', 'Записи',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    } catch (e) {
+      print('Ошибка уведомления: $e');
+    }
+  }
+
+  void _markAsDone(Appointment appt) {
+    setState(() {
+      appt.isArchived = true;
+      appt.archiveDate = DateTime.now().millisecondsSinceEpoch;
+      walletBalance += appt.totalMaster; // Деньги идут в кошелек
+      _saveData();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Запись завершена! Деньги в кошельке.')));
   }
 
   @override
   Widget build(BuildContext context) {
+    List<Appointment> activeAppts = appointments.where((a) => !a.isArchived).toList();
+    List<Appointment> archivedAppts = appointments.where((a) => a.isArchived).toList();
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -142,87 +190,51 @@ class _MainScreenState extends State<MainScreen> {
           child: isLoading ? const Center(child: CircularProgressIndicator()) : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Шапка с балансом
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Мои записи', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white)),
-                    GestureDetector(
-                      onTap: _openSettings,
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.settings, color: Colors.white70),
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Мои записи', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+                        const SizedBox(height: 4),
+                        Text('В кошельке: $walletBalance грн', style: const TextStyle(fontSize: 16, color: Color(0xFF00E676), fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.account_balance_wallet, color: Colors.white70),
                     )
                   ],
                 ),
               ),
               
               Expanded(
-                child: appointments.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                child: DefaultTabController(
+                  length: 2,
+                  child: Column(
+                    children: [
+                      const TabBar(
+                        indicatorColor: Color(0xFF6B4CFF),
+                        labelColor: Colors.white,
+                        unselectedLabelColor: Colors.white54,
+                        tabs: [Tab(text: 'Активные'), Tab(text: 'Архив (30 дней)')],
+                      ),
+                      Expanded(
+                        child: TabBarView(
                           children: [
-                            Icon(Icons.calendar_today, size: 80, color: Colors.white.withOpacity(0.1)),
-                            const SizedBox(height: 16),
-                            Text('Пока нет записей', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 18)),
+                            _buildList(activeAppts, false),
+                            _buildList(archivedAppts, true),
                           ],
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        itemCount: appointments.length,
-                        itemBuilder: (context, index) {
-                          final item = appointments[index];
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 16),
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.08),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(color: Colors.white.withOpacity(0.1)),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const Icon(Icons.access_time, color: Color(0xFF6B4CFF), size: 16),
-                                          const SizedBox(width: 8),
-                                          Text('${item.date} | ${item.time}', style: const TextStyle(color: Color(0xFFB39DDB), fontWeight: FontWeight.bold, fontSize: 14)),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Text(item.servicesString, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        'Клиент: ${item.totalClient} грн | Вам: ${item.totalMaster} грн',
-                                        style: const TextStyle(color: Color(0xFF00E676), fontWeight: FontWeight.bold, fontSize: 13),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, color: Color(0xFFFF4C7D)),
-                                  onPressed: () {
-                                    setState(() {
-                                      appointments.removeAt(index);
-                                      _saveData();
-                                    });
-                                  },
-                                )
-                              ],
-                            ),
-                          );
-                        },
                       ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -245,104 +257,167 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  Widget _buildList(List<Appointment> list, bool isArchiveTab) {
+    if (list.isEmpty) {
+      return Center(child: Text(isArchiveTab ? 'Архив пуст' : 'Пока нет записей', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 18)));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      itemCount: list.length,
+      itemBuilder: (context, index) {
+        final item = list[index];
+        return Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white.withOpacity(0.1)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.person, color: Color(0xFF6B4CFF), size: 18),
+                      const SizedBox(width: 8),
+                      Text(item.name, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      if (!isArchiveTab) ...[
+                        IconButton(
+                          icon: const Icon(Icons.alarm, color: Colors.orangeAccent),
+                          tooltip: 'Установить будильник',
+                          onPressed: () {
+                            // Здесь в будущем можно вызывать будильник телефона
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Функция будильника добавится в следующем обновлении!')));
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.check_circle_outline, color: Color(0xFF00E676)),
+                          tooltip: 'Завершить (в архив)',
+                          onPressed: () => _markAsDone(item),
+                        ),
+                      ],
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Color(0xFFFF4C7D)),
+                        onPressed: () {
+                          setState(() {
+                            appointments.remove(item);
+                            _saveData();
+                          });
+                        },
+                      ),
+                    ],
+                  )
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.phone, color: Colors.white54, size: 16),
+                  const SizedBox(width: 6),
+                  Text(item.phone, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.access_time, color: Color(0xFFB39DDB), size: 16),
+                  const SizedBox(width: 6),
+                  Text('${item.date} | ${item.time}', style: const TextStyle(color: Color(0xFFB39DDB), fontWeight: FontWeight.bold, fontSize: 14)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Клиент: ${item.totalClient} грн', style: const TextStyle(color: Colors.white54, fontSize: 13)),
+                  Text('Вам (-40%): ${item.totalMaster} грн', style: const TextStyle(color: Color(0xFF00E676), fontWeight: FontWeight.bold, fontSize: 14)),
+                ],
+              )
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _showAddDialog(BuildContext context) {
     final dateController = TextEditingController(text: '12.05.2024');
     final timeController = TextEditingController(text: '14:00');
-
-    // Копируем услуги, чтобы не менять их в основном списке, пока не нажали "Сохранить"
-    List<Service> tempServices = services.map((s) => Service(name: s.name, price: s.price, selected: false)).toList();
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    final priceController = TextEditingController();
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            backgroundColor: const Color(0xFF1E1E2C),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: const Text('Новая запись', style: TextStyle(color: Colors.white)),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildTextField(dateController, 'Дата (ДД.ММ.ГГГГ)'),
-                    const SizedBox(height: 12),
-                    _buildTextField(timeController, 'Время (ЧЧ:ММ)'),
-                    const SizedBox(height: 20),
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('Выберите услуги:', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                    ),
-                    const SizedBox(height: 10),
-                    ...tempServices.map((service) => CheckboxListTile(
-                      title: Text('${service.name} - ${service.price} грн', style: const TextStyle(color: Colors.white, fontSize: 14)),
-                      value: service.selected,
-                      activeColor: const Color(0xFF6B4CFF),
-                      checkColor: Colors.white,
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      onChanged: (val) {
-                        setDialogState(() { service.selected = val!; });
-                      },
-                    )).toList(),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Отмена', style: TextStyle(color: Colors.white54)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6B4CFF),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () {
-                  int totalClient = 0;
-                  List<String> selectedNames = [];
-                  
-                  for (var s in tempServices) {
-                    if (s.selected) {
-                      totalClient += s.price;
-                      selectedNames.add(s.name);
-                    }
-                  }
-
-                  if (selectedNames.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Выберите хотя бы одну услугу')));
-                    return;
-                  }
-
-                  int shopCut = (totalClient * (shopPercent / 100)).toInt();
-                  int totalMaster = totalClient - shopCut;
-
-                  setState(() {
-                    appointments.add(Appointment(
-                      date: dateController.text,
-                      time: timeController.text,
-                      servicesString: selectedNames.join(', '),
-                      totalClient: totalClient,
-                      totalMaster: totalMaster,
-                    ));
-                    _saveData();
-                  });
-                  Navigator.pop(context);
-                },
-                child: const Text('Сохранить', style: TextStyle(color: Colors.white)),
-              ),
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E2C),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Новая запись', style: TextStyle(color: Colors.white)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildField(dateController, 'Дата (ДД.ММ.ГГГГ)'),
+              const SizedBox(height: 10),
+              _buildField(timeController, 'Время (ЧЧ:ММ)'),
+              const SizedBox(height: 10),
+              _buildField(nameController, 'Имя клиента'),
+              const SizedBox(height: 10),
+              _buildField(phoneController, 'Номер телефона', isPhone: true),
+              const SizedBox(height: 10),
+              _buildField(priceController, 'Общая сумма (грн)', isNumber: true),
             ],
-          );
-        }
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6B4CFF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+            onPressed: () {
+              int total = int.tryParse(priceController.text) ?? 0;
+              int master = (total * 0.6).toInt(); // Вычитаем 40% салона (остается 60%)
+
+              if (nameController.text.isEmpty || total == 0) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Заполните имя и сумму')));
+                return;
+              }
+
+              Appointment newAppt = Appointment(
+                id: DateTime.now().millisecondsSinceEpoch.toString(),
+                date: dateController.text,
+                time: timeController.text,
+                name: nameController.text,
+                phone: phoneController.text,
+                totalClient: total,
+                totalMaster: master,
+              );
+
+              setState(() {
+                appointments.add(newAppt);
+                _saveData();
+                _scheduleNotification(newAppt); // Ставим уведомление
+              });
+              Navigator.pop(context);
+            },
+            child: const Text('Сохранить', style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, String label) {
+  Widget _buildField(TextEditingController controller, String label, {bool isNumber = false, bool isPhone = false}) {
     return TextField(
       controller: controller,
+      keyboardType: isNumber ? TextInputType.number : (isPhone ? TextInputType.phone : TextInputType.text),
       style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
         labelText: label,
@@ -355,130 +430,3 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 }
-
-// --- ЭКРАН НАСТРОЕК ---
-class SettingsScreen extends StatefulWidget {
-  final List<Service> services;
-  final int shopPercent;
-  final Function(List<Service>, int) onSave;
-
-  const SettingsScreen({super.key, required this.services, required this.shopPercent, required this.onSave});
-
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  late List<Service> tempServices;
-  late TextEditingController percentController;
-
-  @override
-  void initState() {
-    super.initState();
-    tempServices = widget.services.map((s) => Service(name: s.name, price: s.price)).toList();
-    percentController = TextEditingController(text: widget.shopPercent.toString());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Настройки', style: TextStyle(color: Colors.white)),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-      ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            colors: [Color(0xFF0F0C29), Color(0xFF24243E)],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: TextField(
-                  controller: percentController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white, fontSize: 18),
-                  decoration: InputDecoration(
-                    labelText: 'Процент магазину (%)',
-                    labelStyle: const TextStyle(color: Colors.white54),
-                    filled: true,
-                    fillColor: Colors.white.withOpacity(0.05),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                  ),
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Align(alignment: Alignment.centerLeft, child: Text('Мои услуги:', style: TextStyle(color: Colors.white70, fontSize: 16))),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(20),
-                  itemCount: tempServices.length,
-                  itemBuilder: (context, index) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: TextField(
-                              controller: TextEditingController(text: tempServices[index].name),
-                              style: const TextStyle(color: Colors.white),
-                              decoration: InputDecoration(
-                                hintText: 'Название',
-                                hintStyle: const TextStyle(color: Colors.white38),
-                                filled: true,
-                                fillColor: Colors.white.withOpacity(0.05),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                              ),
-                              onChanged: (val) => tempServices[index].name = val,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: TextEditingController(text: tempServices[index].price.toString()),
-                              keyboardType: TextInputType.number,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: InputDecoration(
-                                hintText: 'Цена',
-                                hintStyle: const TextStyle(color: Colors.white38),
-                                filled: true,
-                                fillColor: Colors.white.withOpacity(0.05),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                              ),
-                              onChanged: (val) => tempServices[index].price = int.tryParse(val) ?? 0,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.remove_circle_outline, color: Color(0xFFFF4C7D)),
-                            onPressed: () {
-                              setState(() {
-                                tempServices.removeAt(index);
-                              });
-                            },
-                          )
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white.withOpacity(0.1),
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRa
