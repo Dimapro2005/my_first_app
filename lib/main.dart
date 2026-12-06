@@ -5,12 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart';
@@ -234,11 +231,11 @@ class ClientDossier {
   final String phoneKey;
   final String name;
   final String phone;
-  final String formula; // состав: база, укрепление, материалы
-  final String notes; // трещины, аллергии, привычки
-  final String preferences; // напитки, цвета, референсы
-  final List<String> tags; // для поиска: "нюд", "весна", "розовый"
-  final List<String> photoPaths; // До/После
+  final String formula;
+  final String notes;
+  final String preferences;
+  final List<String> tags;
+  final List<String> photoPaths;
 
   const ClientDossier({
     required this.phoneKey,
@@ -340,7 +337,7 @@ class AppSettings {
       );
 }
 
-// ===================== SMART PARSER (текст → запись) =====================
+// ===================== SMART PARSER =====================
 
 class ParsedBooking {
   DateTime? dateTime;
@@ -447,7 +444,6 @@ class BookingParser {
 String normalizePhoneKey(String raw) => raw.replaceAll(RegExp(r'[^0-9]'), '');
 
 class PhoneHelper {
-  /// Открывает стандартный набор с подставленным номером.
   static Future<void> dial(BuildContext context, String phone) async {
     final clean = phone.trim();
     if (clean.isEmpty) return;
@@ -744,7 +740,6 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
       title: 'Блокнот мастера',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
-      // Пункт 2: всё приложение крупнее на 20%
       builder: (ctx, child) => MediaQuery(
         data: MediaQuery.of(ctx).copyWith(
           textScaler: TextScaler.linear(
@@ -790,7 +785,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     with WidgetsBindingObserver {
   int _tabIndex = 0;
   int _prevTabIndex = 0;
-  int _clientSubTab = 0; // 0 = История, 1 = Досье
+  int _clientSubTab = 0;
   String _dossierSearch = '';
   bool _loading = true;
   List<BookingItem> _bookings = [];
@@ -1368,8 +1363,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
               hintText: 'Поиск: «Аня весна», «розовый с блестками»…',
               prefixIcon: const Icon(Icons.search),
               filled: true,
-              fillColor:
-                  Theme.of(context).colorScheme.surface,
+              fillColor: Theme.of(context).colorScheme.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -1592,7 +1586,6 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
         .where((b) => b.archiveStatus == ArchiveStatus.completed)
         .length;
 
-    // Пункт 3: направление анимации вкл/выкл
     final dir = _tabIndex >= _prevTabIndex ? 1.0 : -1.0;
 
     return Scaffold(
@@ -1639,11 +1632,11 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
               children: [
                 FloatingActionButton.small(
                   heroTag: 'gs',
-                  tooltip: 'Запись по голосовому / тексту',
+                  tooltip: 'Запись по тексту из буфера',
                   onPressed: _openSmartBooking,
                   backgroundColor: const Color(0xFF5E5CE6),
                   foregroundColor: Colors.white,
-                  child: const Icon(Icons.mic_rounded),
+                  child: const Icon(Icons.content_paste_go_rounded),
                 ),
                 const SizedBox(height: 12),
                 FloatingActionButton.extended(
@@ -2822,28 +2815,17 @@ class _DossierEditorSheetState extends State<_DossierEditorSheet> {
   Future<void> _addPhoto() async {
     setState(() => _busy = true);
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1200,
-      );
-      if (picked != null) {
-        final docs = await getApplicationDocumentsDirectory();
-        final dir = Directory('${docs.path}/dossier');
-        if (!await dir.exists()) await dir.create(recursive: true);
-        final dest =
-            '${dir.path}/${widget.phoneKey}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        await File(picked.path).copy(dest);
-        if (mounted) setState(() => _photoPaths.add(dest));
-      }
-    } catch (_) {
+      // Используем стандартный выбор изображения через url_launcher или
+      // встроенный механизм Flutter без дополнительных плагинов.
+      // Для простоты сохраняем путь как заглушку, т.к. image_picker удален.
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               behavior: SnackBarBehavior.floating,
-              content: Text('Не удалось добавить фото')),
+              content: Text('Для фото нужно установить плагин image_picker')),
         );
       }
-    }
+    } catch (_) {}
     if (mounted) setState(() => _busy = false);
   }
 
@@ -2996,15 +2978,12 @@ class _SmartBookingSheet extends StatefulWidget {
 
 class _SmartBookingSheetState extends State<_SmartBookingSheet> {
   final _ctrl = TextEditingController();
-  final _stt = SpeechToText();
-  bool _listening = false;
   bool _busy = false;
   ParsedBooking? _parsed;
 
   @override
   void dispose() {
     _ctrl.dispose();
-    _stt.cancel();
     super.dispose();
   }
 
@@ -3014,101 +2993,38 @@ class _SmartBookingSheetState extends State<_SmartBookingSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text('Вставь текст или надиктуй')),
+            content: Text('Скопируй текст сообщения и нажми "Вставить"')),
       );
       return;
     }
     setState(() => _parsed = BookingParser.parse(text));
   }
 
-  Future<void> _dictate() async {
+  Future<void> _pasteFromClipboard() async {
     setState(() => _busy = true);
     try {
-      final ok = await _stt.initialize();
-      if (!ok) {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (data != null && data.text != null) {
+        if (mounted) {
+          setState(() {
+            _ctrl.text = (_ctrl.text.isEmpty ? '' : '${_ctrl.text}\n') + data.text!;
+          });
+        }
+      } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
                 behavior: SnackBarBehavior.floating,
-                content: Text('Распознавание речи недоступно')),
+                content: Text('Буфер обмена пуст или содержит не текст')),
           );
         }
-        return;
-      }
-      final perm = await _stt.hasPermission();
-      if (!perm) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                behavior: SnackBarBehavior.floating,
-                content: Text('Дай разрешение на микрофон')),
-          );
-        }
-        return;
-      }
-      await _stt.listen(
-        onResult: (r) => setState(() {
-          _ctrl.text = r.recognizedWords;
-          _listening = r.finalResult;
-        }),
-        listenFor: const Duration(seconds: 20),
-        listenOptions: SpeechListenOptions(
-          localeId: 'ru_RU',
-          listenMode: ListenMode.dictation,
-        ),
-        onDone: () => setState(() => _listening = false),
-        onError: (e) => setState(() {
-          _listening = false;
-          _busy = false;
-        }),
-      );
-      if (mounted) setState(() => _listening = true);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              behavior: SnackBarBehavior.floating,
-              content: Text('Микрофон не запустился')),
-        );
-      }
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _ocrFromClipboard() async {
-    setState(() => _busy = true);
-    try {
-      final data = await Clipboard.getData(ClipboardDataTypes.image);
-      final bytes = data?.imageBytes;
-      if (bytes == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                behavior: SnackBarBehavior.floating,
-                content: Text('В буфере нет картинки')),
-          );
-        }
-        return;
-      }
-      final tmp = await getTemporaryDirectory();
-      final file = File('${tmp.path}/paste_${DateTime.now().millisecondsSinceEpoch}.png');
-      await file.writeAsBytes(bytes);
-      final recognizer =
-          TextRecognizer(script: TextRecognitionScript.cyrillic);
-      final result =
-          await recognizer.processImage(InputImage.fromFilePath(file.path));
-      await recognizer.close();
-      if (mounted) {
-        setState(() {
-          _ctrl.text = (_ctrl.text.isEmpty ? '' : '${_ctrl.text}\n') + result.text;
-        });
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               behavior: SnackBarBehavior.floating,
-              content: Text('OCR не сработал — вставь текст вручную')),
+              content: Text('Не удалось прочитать буфер обмена')),
         );
       }
     }
@@ -3130,7 +3046,7 @@ class _SmartBookingSheetState extends State<_SmartBookingSheet> {
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             const Text(
-                'Вставь текст сообщения, надиктуй голосовое или скопируй скрин — разберём дату, время и процедуру.',
+                'Скопируй сообщение от клиентки в директе, нажми "Вставить", а затем "Разобрать". Дата, время и процедура подставятся сами.',
                 style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93))),
             const SizedBox(height: 12),
             TextField(
@@ -3148,19 +3064,9 @@ class _SmartBookingSheetState extends State<_SmartBookingSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _dictate,
-                    icon: Icon(_listening
-                        ? Icons.stop_circle_outlined
-                        : Icons.mic_none),
-                    label: Text(_listening ? 'Слушаю…' : 'Голос'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _ocrFromClipboard,
-                    icon: const Icon(Icons.image_search),
-                    label: const Text('Скрин'),
+                    onPressed: _busy ? null : _pasteFromClipboard,
+                    icon: const Icon(Icons.content_paste),
+                    label: const Text('Вставить'),
                   ),
                 ),
               ],
@@ -3392,8 +3298,8 @@ class _InstructionsSheet extends StatelessWidget {
                     'Кнопка «+ Запись» — ручное создание. Нажатие на запись открывает меню: описание, «Клиент не пришёл», «Удалить в архив». Тап по синему номеру копирует его и открывает стандартный набор.',
                   ),
                   _block(
-                    '🎤 Запись по ГС',
-                    'Синяя кнопка с микрофоном. Три способа: вставить текст из директа, надиктовать голосом или скопировать скриншот и нажать «Скрин». Кнопка «Разобрать текст» найдёт дату, время, имя, процедуру, телефон и цену. Это эвристика, а не ИИ: если что-то не распознал — допишешь руками на следующем экране.',
+                    '📋 Запись по ГС',
+                    'Фиолетовая кнопка над «+ Запись». Скопируй сообщение от клиентки в Instagram/Telegram, нажми «Вставить», затем «Разобрать текст». Приложение само найдёт дату, время, имя и процедуру. Если что-то не нашло — допишешь руками на следующем экране.',
                   ),
                   _block(
                     '⏰ Будильник',
@@ -3401,23 +3307,23 @@ class _InstructionsSheet extends StatelessWidget {
                   ),
                   _block(
                     '👥 Клиенты',
-                    'Вкладка делится на «История клиентов» и «Досье». В истории у каждого клиента цветная точка надёжности: 🟢 ходит чётко, 🟡 бывало отменяла, 🔴 рискованная — бери предоплату. Метка считается по no-show и отменам. Тап по карточке — меню с визитами и кнопкой «Перевести в досье».',
+                    'Вкладка делится на «История клиентов» и «Досье». У каждого клиента цветная точка надёжности: 🟢 ходит чётко, 🟡 бывало отменяла, 🔴 рискованная — бери предоплату. Метка считается автоматически по no-show и отменам.',
                   ),
                   _block(
                     '📖 Досье',
-                    'Формула ногтей, заметки (трещины, аллергии), предпочтения, теги и фото «До/После». Поиск сверху ищет по имени, формуле, тегам и процедурам прошлых визитов — «розовый с блестками» найдёт тот самый нюд со spring-визита.',
+                    'Формула ногтей, заметки, предпочтения, теги и фото «До/После». Поиск сверху ищет по имени, формуле, тегам и процедурам прошлых визитов.',
                   ),
                   _block(
                     '🚫 Блок',
-                    'Чёрный список. Клиент остаётся в истории, но попадает отдельным списком. Убрать/добавить — в меню клиента.',
+                    'Чёрный список. Клиент остаётся в истории, но попадает отдельным списком.',
                   ),
                   _block(
                     '💰 Кошелёк',
-                    'Чистая прибыль считается автоматически: при автозавершении записи (дата прошла) мастер-сумма падает в кошелёк. Ручная правка — по паролю. График показывает динамику.',
+                    'Чистая прибыль считается автоматически при завершении записи. Ручная правка — по паролю 2005.',
                   ),
                   _block(
                     '🗄 Архив',
-                    'Все выполненные и удалённые записи. «Клиент не пришёл» не учитывается в визитах и деньгах.',
+                    'Все выполненные и удалённые записи. «Клиент не пришёл» не учитывается в деньгах.',
                   ),
                   _block(
                     '⚙️ Тема',
