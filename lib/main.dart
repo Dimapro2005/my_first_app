@@ -164,7 +164,6 @@ class NotificationService {
     await cancel(item.id);
     final now = DateTime.now();
 
-    // Уведомление за 20 минут до записи
     final remindAt = item.dateTime.subtract(const Duration(minutes: 20));
     if (remindAt.isAfter(now)) {
       await _notifications.zonedSchedule(
@@ -186,7 +185,6 @@ class NotificationService {
       );
     }
 
-    // Будильник на время записи (если включён)
     if (item.alarmEnabled && item.dateTime.isAfter(now)) {
       await _notifications.zonedSchedule(
         _idFor(item.id, 2),
@@ -404,8 +402,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: TextStyle(color: Colors.white60, fontSize: 13),
                       ),
                       const SizedBox(height: 18),
-
-                      // Блок заработка мастера
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -470,10 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       ),
-
                       const SizedBox(height: 16),
-
-                      // Кнопки переключения: Записи / Архив 30д
                       Row(
                         children: [
                           Expanded(
@@ -493,9 +486,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 16),
-
                       if (currentList.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(24),
@@ -595,4 +586,10 @@ class _BookingCard extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        grad
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withOpacity(0.08),
+            Colors.white.withOpacity(0.03),
+   
