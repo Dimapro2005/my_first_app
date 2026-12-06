@@ -56,7 +56,7 @@ p.write_text(s, encoding="utf-8")
 PY
 fi
 
-# Добавляем разрешения для уведомлений и точных будильников
+# Разрешения для уведомлений, будильников и экрана блокировки
 python3 - <<'PY'
 from pathlib import Path
 
@@ -69,6 +69,8 @@ if m.exists():
         "android.permission.USE_EXACT_ALARM",
         "android.permission.WAKE_LOCK",
         "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.VIBRATE",
     ]
     insert = "\n".join(f'    <uses-permission android:name="{x}" />' for x in perms if x not in s)
     if insert and "<application" in s:
@@ -76,7 +78,7 @@ if m.exists():
     m.write_text(s, encoding="utf-8")
 PY
 
-# Пробрасываем manicure_app/dialer для открытия звонка
+# MainActivity: реальный звук системного будильника + звонок по номеру
 python3 - <<'PY'
 from pathlib import Path
 
@@ -85,31 +87,87 @@ for kt in kt_files:
     code = """package com.example.manicure_app
 
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var activeRingtone: Ringtone? = null
+
+    private fun playAlarmSound() {
+        try {
+            stopAlarmSound()
+            var alarmUri: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            if (alarmUri == null) {
+                alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            }
+            if (alarmUri == null) {
+                alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            }
+            val r = RingtoneManager.getRingtone(applicationContext, alarmUri)
+            if (r != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    r.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    r.isLooping = false
+                }
+                r.play()
+                activeRingtone = r
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopAlarmSound() {
+        try {
+            activeRingtone?.stop()
+            activeRingtone = null
+        } catch (_: Exception) {
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "manicure_app/dialer")
             .setMethodCallHandler { call, result ->
-                if (call.method == "openDialer") {
-                    val rawPhone = call.argument<String>("phone")?.trim().orEmpty()
-                    val encoded = Uri.encode(rawPhone)
-                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$encoded"))
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try {
-                        startActivity(intent)
-                        result.success(true)
-                    } catch (_: Exception) {
-                        result.success(false)
+                when (call.method) {
+                    "openDialer" -> {
+                        val rawPhone = call.argument<String>("phone")?.trim().orEmpty()
+                        val encoded = Uri.encode(rawPhone)
+                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$encoded"))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
-                } else {
-                    result.notImplemented()
+                    "playAlarm" -> {
+                        playAlarmSound()
+                        result.success(true)
+                    }
+                    "stopAlarm" -> {
+                        stopAlarmSound()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        stopAlarmSound()
+        super.onDestroy()
     }
 }
 """
