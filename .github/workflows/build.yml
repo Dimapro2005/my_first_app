@@ -1,36 +1,64 @@
 name: Build APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.24.5'
           channel: 'stable'
-      
-      - name: Создаем новый проект с нуля
-        run: flutter create --org com.example --project-name manicure_app --template=app .
-        
-      - name: Обновляем Gradle до 8.4
+
+      - name: Prepare Flutter project
         run: |
-          # Меняем версию Gradle сразу при создании
-          sed -i 's/gradle-7.6.3-all.zip/gradle-8.4-all.zip/' android/gradle/wrapper/gradle-wrapper.properties
-          
-      - name: Сохраняем наш код
-        run: cp lib/main.dart lib/main_backup.dart || true
-        
-      - name: Восстанавливаем наш код
-        run: mv lib/main_backup.dart lib/main.dart || true
-        
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+          cp lib/main.dart /tmp/main_backup.dart 2>/dev/null || true
+          cp pubspec.yaml /tmp/pubspec_backup.yaml 2>/dev/null || true
+
+          flutter create --org com.example --project-name manicure_app --template=app .
+
+          if [ -f /tmp/main_backup.dart ]; then
+            cp /tmp/main_backup.dart lib/main.dart
+          fi
+
+      - name: Update Gradle and Kotlin versions
+        run: |
+          # Обновляем Gradle Wrapper до 8.9
+          sed -i 's/gradle-[0-9.]*-all\.zip/gradle-8.9-all.zip/g' android/gradle/wrapper/gradle-wrapper.properties
+
+          # Обновляем версию Kotlin в settings.gradle и build.gradle (если используется ext.kotlin_version)
+          if [ -f android/settings.gradle ]; then
+            sed -i -E 's/(id\("org\.jetbrains\.kotlin\.android"\) version ")[^"]+/\12.0.21/g' android/settings.gradle
+            sed -i -E "s/(id 'org\.jetbrains\.kotlin\.android' version ')[^']+/\12.0.21/g" android/settings.gradle
+          fi
+
+          if [ -f android/build.gradle ]; then
+            sed -i -E "s/ext\.kotlin_version\s*=\s*['\"][^'\"]+['\"]/ext.kotlin_version = '2.0.21'/g" android/build.gradle
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          
