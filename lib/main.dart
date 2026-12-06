@@ -1,10 +1,32 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
 
-void main() {
+final FlutterLocalNotificationsPlugin _notifications =
+    FlutterLocalNotificationsPlugin();
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  tz.initializeTimeZones();
+  try {
+    tz.setLocalLocation(tz.getLocation('Europe/Kyiv'));
+  } catch (_) {}
+
+  const initSettings = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+  );
+  await _notifications.initialize(initSettings);
+
+  final androidImpl = _notifications
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await androidImpl?.requestNotificationsPermission();
+  await androidImpl?.requestExactAlarmsPermission();
+
   runApp(const ManicureApp());
 }
 
@@ -14,7 +36,7 @@ class ManicureApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Маникюр — Блокнот',
+      title: 'Блокнот мастера',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
@@ -134,6 +156,67 @@ class AppStorage {
   }
 }
 
+class NotificationService {
+  static int _idFor(String id, int offset) =>
+      (id.hashCode & 0x7fffffff) % 100000 + offset;
+
+  static Future<void> schedule(BookingItem item) async {
+    await cancel(item.id);
+    final now = DateTime.now();
+
+    // Уведомление за 20 минут до записи
+    final remindAt = item.dateTime.subtract(const Duration(minutes: 20));
+    if (remindAt.isAfter(now)) {
+      await _notifications.zonedSchedule(
+        _idFor(item.id, 1),
+        'Через 20 минут: ${item.clientName}',
+        'Запись на ${DateFormat('HH:mm').format(item.dateTime)} • Тебе: ${item.masterAmount.toStringAsFixed(0)}',
+        tz.TZDateTime.from(remindAt, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'reminder_20m',
+            'Напоминание за 20 минут',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
+
+    // Будильник на время записи (если включён)
+    if (item.alarmEnabled && item.dateTime.isAfter(now)) {
+      await _notifications.zonedSchedule(
+        _idFor(item.id, 2),
+        'БУДИЛЬНИК: ${item.clientName}',
+        'Запись сейчас (${DateFormat('HH:mm').format(item.dateTime)}) • ${item.phone}',
+        tz.TZDateTime.from(item.dateTime, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'alarm_channel',
+            'Будильник записи',
+            importance: Importance.max,
+            priority: Priority.max,
+            playSound: true,
+            enableVibration: true,
+            fullScreenIntent: true,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
+  }
+
+  static Future<void> cancel(String id) async {
+    await _notifications.cancel(_idFor(id, 1));
+    await _notifications.cancel(_idFor(id, 2));
+  }
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -143,25 +226,25 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<BookingItem> _bookings = [];
-  double _earnedBalance = 0.0;
+  double _balance = 0.0;
   bool _showArchive = false;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _syncState();
+    _refreshData();
   }
 
-  Future<void> _syncState() async {
+  Future<void> _refreshData() async {
     var list = await AppStorage.loadBookings();
-    var balance = await AppStorage.loadBalance();
+    var bal = await AppStorage.loadBalance();
     final now = DateTime.now();
 
     bool changed = false;
     final updated = list.map((item) {
       if (!item.paidToBalance && !item.dateTime.isAfter(now)) {
-        balance += item.masterAmount;
+        bal += item.masterAmount;
         changed = true;
         return item.copyWith(paidToBalance: true);
       }
@@ -171,22 +254,22 @@ class _HomeScreenState extends State<HomeScreen> {
     if (changed) {
       list = updated;
       await AppStorage.saveBookings(list);
-      await AppStorage.saveBalance(balance);
+      await AppStorage.saveBalance(bal);
     }
 
     if (!mounted) return;
     setState(() {
       _bookings = list;
-      _earnedBalance = balance;
+      _balance = bal;
       _loading = false;
     });
   }
 
-  Future<void> _openCreateDialog() async {
+  Future<void> _createBooking() async {
     final created = await showModalBottomSheet<BookingItem>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF121420),
+      backgroundColor: const Color(0xFF131522),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
@@ -196,56 +279,44 @@ class _HomeScreenState extends State<HomeScreen> {
     if (created == null) return;
 
     final now = DateTime.now();
-    final alreadyPassed = !created.dateTime.isAfter(now);
-    final itemToSave = created.copyWith(paidToBalance: alreadyPassed);
+    final passed = !created.dateTime.isAfter(now);
+    final savedItem = created.copyWith(paidToBalance: passed);
 
-    final nextList = [..._bookings, itemToSave]
+    final nextList = [..._bookings, savedItem]
       ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
-    var nextBalance = _earnedBalance;
-    if (alreadyPassed) {
-      nextBalance += itemToSave.masterAmount;
-    }
+    final nextBalance = passed ? _balance + savedItem.masterAmount : _balance;
 
     await AppStorage.saveBookings(nextList);
     await AppStorage.saveBalance(nextBalance);
+    await NotificationService.schedule(savedItem);
 
     if (!mounted) return;
     setState(() {
       _bookings = nextList;
-      _earnedBalance = nextBalance;
+      _balance = nextBalance;
     });
-
-    final remindAt = itemToSave.dateTime.subtract(const Duration(minutes: 20));
-    if (remindAt.isAfter(now) && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Запись создана. Напоминание за 20 мин: ${DateFormat('HH:mm').format(remindAt)}'
-            '${itemToSave.alarmEnabled ? ' + будильник включён' : ''}',
-          ),
-        ),
-      );
-    }
   }
 
   Future<void> _toggleAlarm(BookingItem item) async {
     final toggled = item.copyWith(alarmEnabled: !item.alarmEnabled);
     final nextList =
         _bookings.map((b) => b.id == item.id ? toggled : b).toList();
+
     await AppStorage.saveBookings(nextList);
+    await NotificationService.schedule(toggled);
 
     if (!mounted) return;
     setState(() => _bookings = nextList);
   }
 
-  Future<void> _resetBalance() async {
-    final confirm = await showDialog<bool>(
+  Future<void> _clearBalance() async {
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF151826),
-        title: const Text('Сбросить деньги?'),
+        backgroundColor: const Color(0xFF161928),
+        title: const Text('Убрать деньги?'),
         content: Text(
-          'Текущая сумма мастера: ${_earnedBalance.toStringAsFixed(0)}. Обнулить счётчик после получения денег?',
+          'На счету ${_balance.toStringAsFixed(0)}. Обнулить счётчик?',
         ),
         actions: [
           TextButton(
@@ -260,26 +331,21 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    if (confirm != true) return;
+    if (ok != true) return;
     await AppStorage.saveBalance(0.0);
     if (!mounted) return;
-    setState(() => _earnedBalance = 0.0);
+    setState(() => _balance = 0.0);
   }
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final upcoming = _bookings
-        .where((b) => b.dateTime.isAfter(now))
-        .toList()
+    final upcoming = _bookings.where((b) => b.dateTime.isAfter(now)).toList()
       ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
-
-    final archive = _bookings
-        .where((b) => !b.dateTime.isAfter(now))
-        .toList()
+    final archive = _bookings.where((b) => !b.dateTime.isAfter(now)).toList()
       ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
-    final visibleList = _showArchive ? archive : upcoming;
+    final currentList = _showArchive ? archive : upcoming;
 
     return Container(
       decoration: const BoxDecoration(
@@ -287,9 +353,9 @@ class _HomeScreenState extends State<HomeScreen> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xFF0A0B10),
-            Color(0xFF151226),
-            Color(0xFF0C1422),
+            Color(0xFF090A0F),
+            Color(0xFF17132B),
+            Color(0xFF0D1524),
           ],
         ),
       ),
@@ -310,7 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           child: FloatingActionButton(
-            onPressed: _openCreateDialog,
+            onPressed: _createBooking,
             backgroundColor: Colors.transparent,
             elevation: 0,
             child: const Icon(Icons.add, color: Colors.white, size: 30),
@@ -320,7 +386,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : RefreshIndicator(
-                  onRefresh: _syncState,
+                  onRefresh: _refreshData,
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(18, 18, 18, 96),
                     children: [
@@ -334,10 +400,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Записи • Напоминание за 20 мин • Твои −40%',
+                        'Записи • Уведомление за 20 мин • Твои −40%',
                         style: TextStyle(color: Colors.white60, fontSize: 13),
                       ),
                       const SizedBox(height: 18),
+
+                      // Блок заработка мастера
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -346,8 +414,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [
-                              Color(0xFF241B3D),
-                              Color(0xFF182238),
+                              Color(0xFF261C40),
+                              Color(0xFF19243B),
                             ],
                           ),
                           border: Border.all(
@@ -370,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  _earnedBalance.toStringAsFixed(0),
+                                  _balance.toStringAsFixed(0),
                                   style: const TextStyle(
                                     fontSize: 32,
                                     fontWeight: FontWeight.w800,
@@ -380,7 +448,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ],
                             ),
                             TextButton.icon(
-                              onPressed: _earnedBalance > 0 ? _resetBalance : null,
+                              onPressed: _balance > 0 ? _clearBalance : null,
                               icon: const Icon(
                                 Icons.cleaning_services_outlined,
                                 size: 18,
@@ -402,28 +470,33 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       ),
+
                       const SizedBox(height: 16),
+
+                      // Кнопки переключения: Записи / Архив 30д
                       Row(
                         children: [
                           Expanded(
-                            child: _ModeButton(
-                              label: 'Записи (${upcoming.length})',
+                            child: _TabButton(
+                              text: 'Записи (${upcoming.length})',
                               active: !_showArchive,
                               onTap: () => setState(() => _showArchive = false),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: _ModeButton(
-                              label: 'Архив 30д (${archive.length})',
+                            child: _TabButton(
+                              text: 'Архив 30д (${archive.length})',
                               active: _showArchive,
                               onTap: () => setState(() => _showArchive = true),
                             ),
                           ),
                         ],
                       ),
+
                       const SizedBox(height: 16),
-                      if (visibleList.isEmpty)
+
+                      if (currentList.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(24),
                           decoration: BoxDecoration(
@@ -435,14 +508,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           child: Text(
                             _showArchive
-                                ? 'Архив пуст. Прошедшие записи лежат здесь до 30 дней.'
-                                : 'Записей пока нет. Нажми + внизу, чтобы добавить.',
+                                ? 'Архив пуст. Прошедшие записи хранятся 30 дней.'
+                                : 'Записей нет. Нажми + внизу, чтобы создать.',
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: Colors.white60),
                           ),
                         )
                       else
-                        ...visibleList.map(
+                        ...currentList.map(
                           (item) => _BookingCard(
                             item: item,
                             isArchive: _showArchive,
@@ -458,13 +531,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _ModeButton extends StatelessWidget {
-  final String label;
+class _TabButton extends StatelessWidget {
+  final String text;
   final bool active;
   final VoidCallback onTap;
 
-  const _ModeButton({
-    required this.label,
+  const _TabButton({
+    required this.text,
     required this.active,
     required this.onTap,
   });
@@ -491,7 +564,7 @@ class _ModeButton extends StatelessWidget {
           ),
         ),
         child: Text(
-          label,
+          text,
           style: TextStyle(
             fontWeight: FontWeight.w700,
             color: active ? Colors.white : Colors.white60,
@@ -522,83 +595,4 @@ class _BookingCard extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withOpacity(0.08),
-            Colors.white.withOpacity(0.03),
-          ],
-        ),
-        border: Border.all(color: Colors.white.withOpacity(0.12)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  dateStr,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFFE5B8C8),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  item.clientName,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  item.phone,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Полная: ${item.fullPrice.toStringAsFixed(0)}  →  Твои (−40%): ${item.masterAmount.toStringAsFixed(0)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!isArchive)
-            IconButton(
-              onPressed: onToggleAlarm,
-              tooltip: 'Будильник на запись',
-              icon: Icon(
-                item.alarmEnabled ? Icons.alarm_on : Icons.alarm_off,
-                color: item.alarmEnabled
-                    ? const Color(0xFFE5B8C8)
-                    : Colors.white38,
-                size: 28,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CreateBookingSheet extends StatefulWidget {
-  const _CreateBookingSheet();
-
-  @override
-  State<_CreateBookingSheet> createState() => _CreateBookingSheetState();
-}
-
-class _CreateBookingSheetState extends State<_CreateBookingSheet> {
-  DateTime _date = DateTime.now();
-  TimeOfDay _time = const TimeOfDay(hour: 12, minute: 0);
-  final _nameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
-  final _priceCtrl = TextEditingController();
+        grad
