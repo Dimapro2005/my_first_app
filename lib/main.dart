@@ -366,8 +366,6 @@ class NotificationService {
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalDateTimeInterpretation:
-            UILocalDateTimeInterpretation.absoluteTime,
       );
     } catch (_) {}
   }
