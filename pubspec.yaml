@@ -1,5 +1,5 @@
 name: manicure_app
-description: Блокнот и расписание для мастера маникюра.
+description: Блокнот мастера маникюра с расписанием, расчётом -40% и архивом.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   shared_preferences: ^2.3.3
   intl: ^0.19.0
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.9.4
 
 dev_dependencies:
   flutter_test:
