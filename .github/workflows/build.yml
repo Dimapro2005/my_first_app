@@ -21,40 +21,24 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
           channel: 'stable'
 
-      - name: Prepare Flutter project
+      - name: Build release APK in clean folder
         run: |
-          cp lib/main.dart /tmp/main_backup.dart 2>/dev/null || true
-          cp pubspec.yaml /tmp/pubspec_backup.yaml 2>/dev/null || true
+          mkdir -p /tmp/clean_app
+          cd /tmp/clean_app
+          flutter create --org com.example --project-name manicure_app --platforms=android .
 
-          flutter create --org com.example --project-name manicure_app --template=app .
+          cp "$GITHUB_WORKSPACE/pubspec.yaml" /tmp/clean_app/pubspec.yaml
+          rm -rf /tmp/clean_app/lib/*
+          cp -r "$GITHUB_WORKSPACE/lib/." /tmp/clean_app/lib/
 
-          if [ -f /tmp/main_backup.dart ]; then
-            cp /tmp/main_backup.dart lib/main.dart
-          fi
+          flutter pub get
+          flutter build apk --release
 
-      - name: Update Gradle and Kotlin versions
-        run: |
-          # Обновляем Gradle Wrapper до 8.9
-          sed -i 's/gradle-[0-9.]*-all\.zip/gradle-8.9-all.zip/g' android/gradle/wrapper/gradle-wrapper.properties
-
-          # Обновляем версию Kotlin в settings.gradle и build.gradle (если используется ext.kotlin_version)
-          if [ -f android/settings.gradle ]; then
-            sed -i -E 's/(id\("org\.jetbrains\.kotlin\.android"\) version ")[^"]+/\12.0.21/g' android/settings.gradle
-            sed -i -E "s/(id 'org\.jetbrains\.kotlin\.android' version ')[^']+/\12.0.21/g" android/settings.gradle
-          fi
-
-          if [ -f android/build.gradle ]; then
-            sed -i -E "s/ext\.kotlin_version\s*=\s*['\"][^'\"]+['\"]/ext.kotlin_version = '2.0.21'/g" android/build.gradle
-          fi
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release APK
-        run: flutter build apk --release
+          mkdir -p "$GITHUB_WORKSPACE/build/app/outputs/flutter-apk"
+          cp /tmp/clean_app/build/app/outputs/flutter-apk/app-release.apk \
+             "$GITHUB_WORKSPACE/build/app/outputs/flutter-apk/app-release.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
