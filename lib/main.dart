@@ -13,7 +13,7 @@ import 'package:timezone/timezone.dart' as tz;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService.init();
-  runApp(const ManicureApp());
+  runApp(const ManicureNotebookApp());
 }
 
 enum AlarmMode {
@@ -413,21 +413,22 @@ class NotificationService {
 }
 
 class AppStorage {
-  static const _kBookings = 'manicure_bookings_v2';
-  static const _kWallet = 'manicure_wallet_v2';
-  static const _kHistory = 'manicure_wallet_history_v2';
-  static const _kSettings = 'manicure_settings_v2';
-  static const _kBlocked = 'manicure_blocked_phones_v2';
+  static const _kBookings = 'manicure_bookings_v3';
+  static const _kWallet = 'manicure_wallet_v3';
+  static const _kHistory = 'manicure_wallet_history_v3';
+  static const _kSettings = 'manicure_settings_v3';
+  static const _kBlocked = 'manicure_blocked_phones_v3';
 
   static Future<List<BookingItem>> loadBookings() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kBookings);
     if (raw == null || raw.isEmpty) return [];
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType>()
-          .map(BookingItem.fromJson)
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType()
+          .map((e) => BookingItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
       return [];
@@ -457,10 +458,11 @@ class AppStorage {
     final raw = prefs.getString(_kHistory);
     if (raw == null || raw.isEmpty) return [];
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType>()
-          .map(WalletPoint.fromJson)
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType()
+          .map((e) => WalletPoint.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
       return [];
@@ -480,7 +482,9 @@ class AppStorage {
     final raw = prefs.getString(_kSettings);
     if (raw == null || raw.isEmpty) return const AppSettings();
     try {
-      return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const AppSettings();
+      return AppSettings.fromJson(Map<String, dynamic>.from(decoded));
     } catch (_) {
       return const AppSettings();
     }
@@ -502,17 +506,17 @@ class AppStorage {
   }
 }
 
-class ManicureApp extends StatefulWidget {
-  const ManicureApp({super.key});
+class ManicureNotebookApp extends StatefulWidget {
+  const ManicureNotebookApp({super.key});
 
-  static _ManicureAppState? of(BuildContext context) =>
-      context.findAncestorStateOfType<_ManicureAppState>();
+  static _ManicureNotebookAppState? of(BuildContext context) =>
+      context.findAncestorStateOfType<_ManicureNotebookAppState>();
 
   @override
-  State<ManicureApp> createState() => _ManicureAppState();
+  State<ManicureNotebookApp> createState() => _ManicureNotebookAppState();
 }
 
-class _ManicureAppState extends State<ManicureApp> {
+class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
   ThemeMode _themeMode = ThemeMode.light;
 
   void setDarkMode(bool dark) {
@@ -614,7 +618,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     final blocked = await AppStorage.loadBlockedPhones();
 
     if (initial && mounted) {
-      ManicureApp.of(context)?.setDarkMode(sett.darkMode);
+      ManicureNotebookApp.of(context)?.setDarkMode(sett.darkMode);
       _walletHistory = history.isEmpty
           ? [WalletPoint(time: DateTime.now(), balance: wallet, label: 'Старт')]
           : history;
@@ -662,7 +666,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
           paidToBalance: true,
           alarmEnabled: false,
         );
-         changed = true;
+        changed = true;
       }
 
       nextList.add(current);
@@ -993,7 +997,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
     );
     if (updated == null) return;
     await AppStorage.saveSettings(updated);
-    ManicureApp.of(context)?.setDarkMode(updated.darkMode);
+    ManicureNotebookApp.of(context)?.setDarkMode(updated.darkMode);
     if (!mounted) return;
     setState(() => _settings = updated);
   }
@@ -1025,7 +1029,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen>
             onPressed: () async {
               final next = _settings.copyWith(darkMode: !_settings.darkMode);
               await AppStorage.saveSettings(next);
-              ManicureApp.of(context)?.setDarkMode(next.darkMode);
+              ManicureNotebookApp.of(context)?.setDarkMode(next.darkMode);
               if (mounted) setState(() => _settings = next);
             },
             icon: Icon(
@@ -2015,7 +2019,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             value: _darkMode,
             onChanged: (v) {
               setState(() => _darkMode = v);
-              ManicureApp.of(context)?.setDarkMode(v);
+              ManicureNotebookApp.of(context)?.setDarkMode(v);
             },
           ),
           const SizedBox(height: 6),
