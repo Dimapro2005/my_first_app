@@ -13,8 +13,7 @@ class ManicureApp extends StatelessWidget {
       title: 'Мои записи',
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF000000), // Глубокий черный
-        fontFamily: 'Roboto',
+        scaffoldBackgroundColor: const Color(0xFF000000),
         colorScheme: const ColorScheme.dark(
           primary: Colors.blueAccent,
           secondary: Colors.blueAccent,
@@ -33,7 +32,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Временный список для теста (потом заменим на реальную базу)
   List<Map<String, dynamic>> appointments = [];
 
   @override
@@ -46,10 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: appointments.isEmpty
           ? const Center(
-              child: Text(
-                'Пока нет записей',
-                style: TextStyle(color: Colors.grey, fontSize: 16),
-              ),
+              child: Text('Пока нет записей', style: TextStyle(color: Colors.grey, fontSize: 16)),
             )
           : ListView.builder(
               padding: const EdgeInsets.all(16),
@@ -69,17 +64,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${item['date']} | ${item['time']}',
-                            style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold),
-                          ),
+                          Text('${item['date']} | ${item['time']}',
+                              style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 4),
                           Text(item['service'], style: const TextStyle(color: Colors.white)),
                           const SizedBox(height: 4),
-                          Text(
-                            'Клиент: ${item['total']} грн | Вам: ${item['master']} грн',
-                            style: const TextStyle(color: Colors.grey, fontSize: 12),
-                          ),
+                          Text('Клиент: ${item['total']} грн | Вам: ${item['master']} грн',
+                              style: const TextStyle(color: Colors.grey, fontSize: 12)),
                         ],
                       ),
                       IconButton(
@@ -133,7 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () {
               setState(() {
                 int total = int.tryParse(priceController.text) ?? 0;
-                int master = (total * 0.7).toInt(); // 30% магазину
+                int master = (total * 0.7).toInt();
                 appointments.add({
                   'date': dateController.text,
                   'time': timeController.text,
