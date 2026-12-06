@@ -12,6 +12,18 @@ cp "$GITHUB_WORKSPACE/pubspec.yaml" /tmp/clean_app/pubspec.yaml
 rm -rf /tmp/clean_app/lib/*
 cp -r "$GITHUB_WORKSPACE/lib/." /tmp/clean_app/lib/
 
+cat <<'EOF' > /tmp/clean_app/test/widget_test.dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:manicure_app/main.dart';
+
+void main() {
+  testWidgets('ManicureApp smoke test', (WidgetTester tester) async {
+    await tester.pumpWidget(const ManicureApp());
+    expect(find.byType(ManicureApp), findsOneWidget);
+  });
+}
+EOF
+
 echo "=== 2. Настраиваем Gradle (desugaring) и права Android ==="
 python3 - <<'EOF'
 from pathlib import Path
