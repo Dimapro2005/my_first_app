@@ -592,4 +592,253 @@ class _BookingCard extends StatelessWidget {
           colors: [
             Colors.white.withOpacity(0.08),
             Colors.white.withOpacity(0.03),
-   
+             ],
+        ),
+        border: Border.all(color: Colors.white.withOpacity(0.12)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dateStr,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFFE5B8C8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.clientName,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.phone,
+                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Полная: ${item.fullPrice.toStringAsFixed(0)}  →  Твои (−40%): ${item.masterAmount.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isArchive)
+            IconButton(
+              onPressed: onToggleAlarm,
+              tooltip: 'Будильник на запись',
+              icon: Icon(
+                item.alarmEnabled ? Icons.alarm_on : Icons.alarm_off,
+                color: item.alarmEnabled
+                    ? const Color(0xFFE5B8C8)
+                    : Colors.white38,
+                size: 28,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreateBookingSheet extends StatefulWidget {
+  const _CreateBookingSheet();
+
+  @override
+  State<_CreateBookingSheet> createState() => _CreateBookingSheetState();
+}
+
+class _CreateBookingSheetState extends State<_CreateBookingSheet> {
+  DateTime _date = DateTime.now();
+  TimeOfDay _time = const TimeOfDay(hour: 12, minute: 0);
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _priceCtrl = TextEditingController();
+  bool _alarmEnabled = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _priceCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _fullPrice {
+    final cleaned = _priceCtrl.text.replaceAll(',', '.').trim();
+    return double.tryParse(cleaned) ?? 0.0;
+  }
+
+  double get _masterResult => _fullPrice * 0.6;
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _date = picked);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _time,
+    );
+    if (picked != null) setState(() => _time = picked);
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final price = _fullPrice;
+
+    if (name.isEmpty || phone.isEmpty || price <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Заполни имя, номер телефона и цену')),
+      );
+      return;
+    }
+
+    final dt = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _time.hour,
+      _time.minute,
+    );
+
+    Navigator.pop(
+      context,
+      BookingItem(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        dateTime: dt,
+        clientName: name,
+        phone: phone,
+        fullPrice: price,
+        masterAmount: price * 0.6,
+        alarmEnabled: _alarmEnabled,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 22),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Новая запись',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.calendar_today, size: 16),
+                    label: Text(DateFormat('dd.MM.yyyy').format(_date)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _pickTime,
+                    icon: const Icon(Icons.access_time, size: 16),
+                    label: Text(_time.format(context)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Имя',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Номер телефона',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _priceCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Цена (полная сумма)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                'Результат (−40% салон): ${_masterResult.toStringAsFixed(0)}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFE5B8C8),
+                ),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Будильник на запись (по желанию)'),
+              subtitle:
+                  const Text('Уведомление за 20 минут придёт автоматически'),
+              value: _alarmEnabled,
+              onChanged: (val) => setState(() => _alarmEnabled = val),
+            ),
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: _submit,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                backgroundColor: const Color(0xFF9C7CF4),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text(
+                'Создать запись',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
