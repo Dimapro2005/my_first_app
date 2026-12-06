@@ -735,41 +735,33 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Блокнот мастера',
-      debugShowCheckedModeBanner: false,
-      themeMode: _themeMode,
-      builder: (ctx, child) => MediaQuery(
-        data: MediaQuery.of(ctx).copyWith(
-          textScaler: TextScaler.linear(1.2),
-              1.2 * MediaQuery.textScalerOf(ctx).scaleFactor),
-        ),
-        child: child ?? const SizedBox.shrink(),
-      ),
-      theme: ThemeData(
-        useMaterial3: true,
+Widget build(BuildContext context) {
+  return MaterialApp(
+    title: 'Блокнот мастера',
+    debugShowCheckedModeBanner: false,
+    themeMode: _themeMode,
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFFF2D55),
         brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF2D55),
-          brightness: Brightness.light,
-          surface: const Color(0xFFFFFFFF),
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF2F2F7),
+        surface: const Color(0xFFFFFFFF),
       ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
+      scaffoldBackgroundColor: const Color(0xFFF2F2F7),
+    ),
+    darkTheme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFFF2D55),
         brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF2D55),
-          brightness: Brightness.dark,
-          surface: const Color(0xFF1C1C1E),
-        ),
-        scaffoldBackgroundColor: const Color(0xFF000000),
+        surface: const Color(0xFF1C1C1E),
       ),
-      home: const MasterHomeScreen(),
-    );
-  }
+      scaffoldBackgroundColor: const Color(0xFF000000),
+    ),
+    home: const MasterHomeScreen(),
+  );
 }
 
 // ===================== HOME =====================
