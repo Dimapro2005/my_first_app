@@ -1,5 +1,5 @@
 name: manicure_app
-description: Блокнот мастера маникюра с расписанием, расчётом -40% и архивом.
+description: Блокнот мастера маникюра.
 publish_to: 'none'
 version: 1.0.0+1
 
