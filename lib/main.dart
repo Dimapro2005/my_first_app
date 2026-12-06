@@ -892,7 +892,6 @@ class _BalanceCard extends StatelessWidget {
     );
   }
 }
-
 class _SectionTitle extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -907,7 +906,7 @@ class _SectionTitle extends StatelessWidget {
         Text(
           title,
           style: const TextStyle(
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
             color: Color(0xFF111111),
           ),
@@ -930,7 +929,7 @@ class _EmptyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
@@ -940,7 +939,7 @@ class _EmptyCard extends StatelessWidget {
         textAlign: TextAlign.center,
         style: const TextStyle(
           fontSize: 14,
-          height: 1.45,
+          height: 1.4,
           color: Color(0xFF6E6E73),
         ),
       ),
@@ -963,95 +962,88 @@ class _ScheduleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dateStr = DateFormat('dd.MM • HH:mm').format(item.dateTime);
+    final timeStr = DateFormat('dd.MM • HH:mm').format(item.dateTime);
+    final alarmText = item.effectiveAlarmTime != null
+        ? 'Сигнал ${DateFormat('HH:mm').format(item.effectiveAlarmTime!)}'
+        : 'Без сигнала';
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFFFF),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        onTap: onTap,
+        leading: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isArchive
+                ? const Color(0xFFF2F2F7)
+                : const Color(0xFFFFE5EC),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            timeStr,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: isArchive
+                  ? const Color(0xFF6E6E73)
+                  : const Color(0xFFFF2D55),
             ),
-          ],
+          ),
         ),
-        child: Row(
+        title: Text(
+          item.clientName,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF111111),
+          ),
+        ),
+        subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFE5EC),
-                borderRadius: BorderRadius.circular(12),
-              ),
+            const SizedBox(height: 3),
+            InkWell(
+              onTap: onPhoneTap,
               child: Text(
-                dateStr,
+                item.phone,
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFFF2D55),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF007AFF),
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.clientName,
-                    style: const TextStyle(
-                      fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                      color: Color(0xFF111111),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  InkWell(
-                    onTap: onCall,
-                    child: Text(
-                      item.phone,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF007AFF),
-                      ),
-                    ),
-                  ),
-                  if (item.treatmentNote.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      item.treatmentNote,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF48484A),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Text(
-                    'Чек ${item.fullPrice.toStringAsFixed(0)} → Твои ${item.masterAmount.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF111111),
-                    ),
-                  ),
-                ],
+            if (item.treatmentNote.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                item.treatmentNote,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF48484A),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4),
+            Text(
+              isArchive
+                  ? 'Твои: ${item.masterAmount.toStringAsFixed(0)} (из ${item.fullPrice.toStringAsFixed(0)})'
+                  : 'Твои: ${item.masterAmount.toStringAsFixed(0)} • $alarmText',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6E6E73),
               ),
             ),
-            if (!isArchive && item.alarmEnabled)
-              const Icon(Icons.alarm, color: Color(0xFFFF2D55), size: 20),
           ],
         ),
+        trailing: const Icon(Icons.chevron_right, color: Color(0xFF6E6E73)),
       ),
     );
   }
@@ -1067,13 +1059,34 @@ class _ClientCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFE5EC),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Center(
+              child: Text(
+                client.displayName.isNotEmpty
+                    ? client.displayName[0].toUpperCase()
+                    : 'К',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFFF2D55),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1086,11 +1099,11 @@ class _ClientCard extends StatelessWidget {
                     color: Color(0xFF111111),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 InkWell(
                   onTap: onCall,
                   child: Text(
-                    '${client.phone} • Позвонить',
+                    client.phone,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -1100,7 +1113,7 @@ class _ClientCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Визитов: ${client.visitsCount} • Твой доход: ${client.totalEarned.toStringAsFixed(0)}',
+                  'Визитов: ${client.visitsCount} • Всего: ${client.totalEarned.toStringAsFixed(0)}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFF6E6E73),
@@ -1122,13 +1135,14 @@ class _ClientCard extends StatelessWidget {
           IconButton(
             onPressed: onCall,
             tooltip: 'Скопировать номер и позвонить',
-            icon: const Icon(Icons.call, color: Color(0xFF34C759)),
+            icon: const Icon(Icons.call, color: Color(0xFF007AFF)),
           ),
         ],
       ),
     );
   }
 }
+
 class _AlarmControlCard extends StatelessWidget {
   final BookingItem item;
   final ValueChanged<bool> onToggle;
@@ -1349,6 +1363,7 @@ class _BookingDetailsSheet extends StatelessWidget {
     );
   }
 }
+
 class _SettingsSheet extends StatefulWidget {
   final AppSettings settings;
 
@@ -1427,6 +1442,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     );
   }
 }
+
 class _CreateBookingSheet extends StatefulWidget {
   final AppSettings settings;
 
@@ -1517,7 +1533,7 @@ class _CreateBookingSheetState extends State<_CreateBookingSheet> {
       return;
     }
 
-    final dt = DateTime(
+        final dt = DateTime(
       _date.year,
       _date.month,
       _date.day,
