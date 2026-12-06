@@ -742,7 +742,7 @@ class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
       themeMode: _themeMode,
       builder: (ctx, child) => MediaQuery(
         data: MediaQuery.of(ctx).copyWith(
-          textScaler: TextScaler.linear(
+          textScaler: TextScaler.linear(1.2),
               1.2 * MediaQuery.textScalerOf(ctx).scaleFactor),
         ),
         child: child ?? const SizedBox.shrink(),
@@ -2734,7 +2734,7 @@ class _ClientMenuSheet extends StatelessWidget {
               ),
             ),
             icon: Icon(dossier == null
-                ? Icons.book_add_outlined
+                ? Icons.auto_awesome
                 : Icons.edit_document),
             label: Text(dossier == null
                 ? 'Перевести в досье'
