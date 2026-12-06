@@ -13,6 +13,17 @@ jobs:
         with:
           flutter-version: '3.24.0'
           channel: 'stable'
+      
+      - name: Создаем базовую структуру проекта
+        run: flutter create --org com.example --project-name manicure_app .
+        
+      - name: Копируем наш код
+        run: cp lib/main.dart lib/main_backup.dart || true
+        # Эта строка нужна на случай, если flutter create перезапишет наш код (он это делает)
+        
+      - name: Восстанавливаем наш код
+        run: mv lib/main_backup.dart lib/main.dart || true
+        
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
