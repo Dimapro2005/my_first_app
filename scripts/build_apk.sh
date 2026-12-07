@@ -71,6 +71,7 @@ if m.exists():
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.USE_FULL_SCREEN_INTENT",
         "android.permission.VIBRATE",
+        "android.permission.READ_CONTACTS",
     ]
     insert = "\n".join(f'    <uses-permission android:name="{x}" />' for x in perms if x not in s)
     if insert and "<application" in s:
