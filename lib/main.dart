@@ -1,8 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:io';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
@@ -17,33 +17,54 @@ void main() async {
   runApp(const ManicureNotebookApp());
 }
 
+// ===================== ENUMS =====================
+
 enum AlarmMode {
-  before20Min('За 20 мин'), before30Min('За 30 мин'), before1Hour('За 1 час'),
-  atStartTime('В момент записи'), customTime('Своё время');
+  before20Min('За 20 мин'),
+  before30Min('За 30 мин'),
+  before1Hour('За 1 час'),
+  atStartTime('В момент записи'),
+  customTime('Своё время');
+
   final String label;
   const AlarmMode(this.label);
+
   static AlarmMode fromName(String? raw) => AlarmMode.values.firstWhere(
-    (e) => e.name == raw, orElse: () => AlarmMode.before20Min);
+        (e) => e.name == raw,
+        orElse: () => AlarmMode.before20Min,
+      );
 }
 
 enum ArchiveStatus {
-  completed('Выполнено'), deletedManual('Удалено в архив'), noShow('Клиент не пришёл');
+  completed('Выполнено'),
+  deletedManual('Удалено в архив'),
+  noShow('Клиент не пришёл');
+
   final String label;
   const ArchiveStatus(this.label);
+
   static ArchiveStatus fromName(String? raw) => ArchiveStatus.values.firstWhere(
-    (e) => e.name == raw, orElse: () => ArchiveStatus.completed);
+        (e) => e.name == raw,
+        orElse: () => ArchiveStatus.completed,
+      );
 }
 
 enum ReliabilityLevel {
-  green('Ходит чётко'), yellow('Бывало, отменяла'), red('Рискованная — бери предоплату');
+  green('Ходит чётко'),
+  yellow('Бывало, отменяла'),
+  red('Рискованная — бери предоплату');
+
   final String label;
   const ReliabilityLevel(this.label);
+
   Color get color => switch (this) {
-    ReliabilityLevel.green => const Color(0xFF34C759),
-    ReliabilityLevel.yellow => const Color(0xFFFFCC00),
-    ReliabilityLevel.red => const Color(0xFFFF2D55),
-  };
+        ReliabilityLevel.green => const Color(0xFF34C759),
+        ReliabilityLevel.yellow => const Color(0xFFFFCC00),
+        ReliabilityLevel.red => const Color(0xFFFF2D55),
+      };
 }
+
+// ===================== MODELS =====================
 
 class BookingItem {
   final String id;
@@ -63,52 +84,92 @@ class BookingItem {
   final bool paidToBalance;
 
   const BookingItem({
-    required this.id, required this.dateTime, required this.clientName,
-    this.phone = '', this.clientInfo = '', this.treatmentNote = '',
-    required this.fullPrice, required this.masterAmount,
-    this.alarmEnabled = false, this.alarmMode = AlarmMode.before20Min,
-    this.customAlarmTime, this.alarmFired = false, this.isArchived = false,
-    this.archiveStatus = ArchiveStatus.completed, this.paidToBalance = false,
+    required this.id,
+    required this.dateTime,
+    required this.clientName,
+    this.phone = '',
+    this.clientInfo = '',
+    this.treatmentNote = '',
+    required this.fullPrice,
+    required this.masterAmount,
+    this.alarmEnabled = false,
+    this.alarmMode = AlarmMode.before20Min,
+    this.customAlarmTime,
+    this.alarmFired = false,
+    this.isArchived = false,
+    this.archiveStatus = ArchiveStatus.completed,
+    this.paidToBalance = false,
   });
 
   DateTime? get effectiveAlarmTime {
     if (!alarmEnabled) return null;
     switch (alarmMode) {
-      case AlarmMode.before20Min: return dateTime.subtract(const Duration(minutes: 20));
-      case AlarmMode.before30Min: return dateTime.subtract(const Duration(minutes: 30));
-      case AlarmMode.before1Hour: return dateTime.subtract(const Duration(hours: 1));
-      case AlarmMode.atStartTime: return dateTime;
-      case AlarmMode.customTime: return customAlarmTime ?? dateTime.subtract(const Duration(minutes: 20));
+      case AlarmMode.before20Min:
+        return dateTime.subtract(const Duration(minutes: 20));
+      case AlarmMode.before30Min:
+        return dateTime.subtract(const Duration(minutes: 30));
+      case AlarmMode.before1Hour:
+        return dateTime.subtract(const Duration(hours: 1));
+      case AlarmMode.atStartTime:
+        return dateTime;
+      case AlarmMode.customTime:
+        return customAlarmTime ?? dateTime.subtract(const Duration(minutes: 20));
     }
   }
 
   BookingItem copyWith({
-    String? id, DateTime? dateTime, String? clientName, String? phone,
-    String? clientInfo, String? treatmentNote, double? fullPrice,
-    double? masterAmount, bool? alarmEnabled, AlarmMode? alarmMode,
-    DateTime? customAlarmTime, bool? alarmFired, bool? isArchived,
-    ArchiveStatus? archiveStatus, bool? paidToBalance,
+    String? id,
+    DateTime? dateTime,
+    String? clientName,
+    String? phone,
+    String? clientInfo,
+    String? treatmentNote,
+    double? fullPrice,
+    double? masterAmount,
+    bool? alarmEnabled,
+    AlarmMode? alarmMode,
+    DateTime? customAlarmTime,
+    bool? alarmFired,
+    bool? isArchived,
+    ArchiveStatus? archiveStatus,
+    bool? paidToBalance,
   }) {
     return BookingItem(
-      id: id ?? this.id, dateTime: dateTime ?? this.dateTime,
-      clientName: clientName ?? this.clientName, phone: phone ?? this.phone,
-      clientInfo: clientInfo ?? this.clientInfo, treatmentNote: treatmentNote ?? this.treatmentNote,
-      fullPrice: fullPrice ?? this.fullPrice, masterAmount: masterAmount ?? this.masterAmount,
-      alarmEnabled: alarmEnabled ?? this.alarmEnabled, alarmMode: alarmMode ?? this.alarmMode,
+      id: id ?? this.id,
+      dateTime: dateTime ?? this.dateTime,
+      clientName: clientName ?? this.clientName,
+      phone: phone ?? this.phone,
+      clientInfo: clientInfo ?? this.clientInfo,
+      treatmentNote: treatmentNote ?? this.treatmentNote,
+      fullPrice: fullPrice ?? this.fullPrice,
+      masterAmount: masterAmount ?? this.masterAmount,
+      alarmEnabled: alarmEnabled ?? this.alarmEnabled,
+      alarmMode: alarmMode ?? this.alarmMode,
       customAlarmTime: customAlarmTime ?? this.customAlarmTime,
-      alarmFired: alarmFired ?? this.alarmFired, isArchived: isArchived ?? this.isArchived,
-      archiveStatus: archiveStatus ?? this.archiveStatus, paidToBalance: paidToBalance ?? this.paidToBalance,
+      alarmFired: alarmFired ?? this.alarmFired,
+      isArchived: isArchived ?? this.isArchived,
+      archiveStatus: archiveStatus ?? this.archiveStatus,
+      paidToBalance: paidToBalance ?? this.paidToBalance,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id, 'dateTime': dateTime.toIso8601String(), 'clientName': clientName,
-    'phone': phone, 'clientInfo': clientInfo, 'treatmentNote': treatmentNote,
-    'fullPrice': fullPrice, 'masterAmount': masterAmount, 'alarmEnabled': alarmEnabled,
-    'alarmMode': alarmMode.name, 'customAlarmTime': customAlarmTime?.toIso8601String(),
-    'alarmFired': alarmFired, 'isArchived': isArchived,
-    'archiveStatus': archiveStatus.name, 'paidToBalance': paidToBalance,
-  };
+        'id': id,
+        'dateTime': dateTime.toIso8601String(),
+        'clientName': clientName,
+        'phone': phone,
+        'clientInfo': clientInfo,
+        'treatmentNote': treatmentNote,
+        'fullPrice': fullPrice,
+        'masterAmount': masterAmount,
+        'alarmEnabled': alarmEnabled,
+        'alarmMode': alarmMode.name,
+        'customAlarmTime': customAlarmTime?.toIso8601String(),
+        'alarmFired': alarmFired,
+        'isArchived': isArchived,
+        'archiveStatus': archiveStatus.name,
+        'paidToBalance': paidToBalance,
+      };
 
   factory BookingItem.fromJson(Map<String, dynamic> json) {
     final full = (json['fullPrice'] as num?)?.toDouble() ?? 0.0;
@@ -120,11 +181,13 @@ class BookingItem {
       phone: (json['phone'] as String?) ?? '',
       clientInfo: (json['clientInfo'] as String?) ?? '',
       treatmentNote: (json['treatmentNote'] as String?) ?? '',
-      fullPrice: full, masterAmount: master,
+      fullPrice: full,
+      masterAmount: master,
       alarmEnabled: (json['alarmEnabled'] as bool?) ?? false,
       alarmMode: AlarmMode.fromName(json['alarmMode'] as String?),
       customAlarmTime: json['customAlarmTime'] != null
-          ? DateTime.tryParse(json['customAlarmTime'].toString()) : null,
+          ? DateTime.tryParse(json['customAlarmTime'].toString())
+          : null,
       alarmFired: (json['alarmFired'] as bool?) ?? false,
       isArchived: (json['isArchived'] as bool?) ?? false,
       archiveStatus: ArchiveStatus.fromName(json['archiveStatus'] as String?),
@@ -147,10 +210,17 @@ class ClientProfile {
   final bool hasDossier;
 
   const ClientProfile({
-    required this.phoneKey, required this.displayName, required this.phone,
-    this.clientInfo = '', required this.visitsCount, required this.totalEarned,
-    required this.lastVisit, required this.lastNote, required this.isBlocked,
-    this.reliability = ReliabilityLevel.green, this.hasDossier = false,
+    required this.phoneKey,
+    required this.displayName,
+    required this.phone,
+    this.clientInfo = '',
+    required this.visitsCount,
+    required this.totalEarned,
+    required this.lastVisit,
+    required this.lastNote,
+    required this.isBlocked,
+    this.reliability = ReliabilityLevel.green,
+    this.hasDossier = false,
   });
 }
 
@@ -165,39 +235,58 @@ class ClientDossier {
   final List<String> photoPaths;
 
   const ClientDossier({
-    required this.phoneKey, this.name = '', this.phone = '',
-    this.formula = '', this.notes = '', this.preferences = '',
-    this.tags = const [], this.photoPaths = const [],
+    required this.phoneKey,
+    this.name = '',
+    this.phone = '',
+    this.formula = '',
+    this.notes = '',
+    this.preferences = '',
+    this.tags = const [],
+    this.photoPaths = const [],
   });
 
   ClientDossier copyWith({
-    String? name, String? phone, String? formula, String? notes,
-    String? preferences, List<String>? tags, List<String>? photoPaths,
+    String? name,
+    String? phone,
+    String? formula,
+    String? notes,
+    String? preferences,
+    List<String>? tags,
+    List<String>? photoPaths,
   }) {
     return ClientDossier(
-      phoneKey: phoneKey, name: name ?? this.name, phone: phone ?? this.phone,
-      formula: formula ?? this.formula, notes: notes ?? this.notes,
+      phoneKey: phoneKey,
+      name: name ?? this.name,
+      phone: phone ?? this.phone,
+      formula: formula ?? this.formula,
+      notes: notes ?? this.notes,
       preferences: preferences ?? this.preferences,
-      tags: tags ?? this.tags, photoPaths: photoPaths ?? this.photoPaths,
+      tags: tags ?? this.tags,
+      photoPaths: photoPaths ?? this.photoPaths,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'phoneKey': phoneKey, 'name': name, 'phone': phone,
-    'formula': formula, 'notes': notes, 'preferences': preferences,
-    'tags': tags, 'photoPaths': photoPaths,
-  };
+        'phoneKey': phoneKey,
+        'name': name,
+        'phone': phone,
+        'formula': formula,
+        'notes': notes,
+        'preferences': preferences,
+        'tags': tags,
+        'photoPaths': photoPaths,
+      };
 
   factory ClientDossier.fromJson(Map<String, dynamic> json) => ClientDossier(
-    phoneKey: (json['phoneKey'] as String?) ?? '',
-    name: (json['name'] as String?) ?? '',
-    phone: (json['phone'] as String?) ?? '',
-    formula: (json['formula'] as String?) ?? '',
-    notes: (json['notes'] as String?) ?? '',
-    preferences: (json['preferences'] as String?) ?? '',
-    tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ?? [],
-    photoPaths: (json['photoPaths'] as List?)?.map((e) => e.toString()).toList() ?? [],
-  );
+        phoneKey: (json['phoneKey'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        phone: (json['phone'] as String?) ?? '',
+        formula: (json['formula'] as String?) ?? '',
+        notes: (json['notes'] as String?) ?? '',
+        preferences: (json['preferences'] as String?) ?? '',
+        tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ?? [],
+        photoPaths: (json['photoPaths'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      );
 }
 
 class WalletPoint {
@@ -207,10 +296,10 @@ class WalletPoint {
   const WalletPoint({required this.time, required this.balance, this.label = ''});
   Map<String, dynamic> toJson() => {'time': time.toIso8601String(), 'balance': balance, 'label': label};
   factory WalletPoint.fromJson(Map<String, dynamic> json) => WalletPoint(
-    time: DateTime.tryParse((json['time'] as String?) ?? '') ?? DateTime.now(),
-    balance: (json['balance'] as num?)?.toDouble() ?? 0.0,
-    label: (json['label'] as String?) ?? '',
-  );
+        time: DateTime.tryParse((json['time'] as String?) ?? '') ?? DateTime.now(),
+        balance: (json['balance'] as num?)?.toDouble() ?? 0.0,
+        label: (json['label'] as String?) ?? '',
+      );
 }
 
 class AppSettings {
@@ -219,13 +308,17 @@ class AppSettings {
   const AppSettings({this.salonPercent = 40.0, this.darkMode = false});
   double get masterFactor => ((100.0 - salonPercent).clamp(0.0, 100.0)) / 100.0;
   AppSettings copyWith({double? salonPercent, bool? darkMode}) => AppSettings(
-    salonPercent: salonPercent ?? this.salonPercent, darkMode: darkMode ?? this.darkMode);
+        salonPercent: salonPercent ?? this.salonPercent,
+        darkMode: darkMode ?? this.darkMode,
+      );
   Map<String, dynamic> toJson() => {'salonPercent': salonPercent, 'darkMode': darkMode};
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    salonPercent: ((json['salonPercent'] as num?)?.toDouble() ?? 40.0).clamp(0.0, 90.0),
-    darkMode: (json['darkMode'] as bool?) ?? false,
-  );
+        salonPercent: ((json['salonPercent'] as num?)?.toDouble() ?? 40.0).clamp(0.0, 90.0),
+        darkMode: (json['darkMode'] as bool?) ?? false,
+      );
 }
+
+// ===================== HELPERS =====================
 
 String normalizePhoneKey(String raw) => raw.replaceAll(RegExp(r'[^0-9]'), '');
 
@@ -236,15 +329,24 @@ class PhoneHelper {
     await Clipboard.setData(ClipboardData(text: clean));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2),
-          content: Text('Номер $clean скопирован • открываю набор…')));
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          content: Text('Номер $clean скопирован • открываю набор…'),
+        ),
+      );
     }
     final uri = Uri.parse('tel:${clean.replaceAll(RegExp(r'[^0-9+]'), '')}');
-    try { await launchUrl(uri); } catch (_) {
+    try {
+      await launchUrl(uri);
+    } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(behavior: SnackBarBehavior.floating,
-            content: Text('Телефон не открылся — номер в буфере обмена')));
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Телефон не открылся — номер в буфере обмена'),
+          ),
+        );
       }
     }
   }
@@ -258,7 +360,10 @@ class NotificationService {
     tz.initializeTimeZones();
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: true, requestBadgePermission: true, requestSoundPermission: true);
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
     await _plugin.initialize(const InitializationSettings(android: androidSettings, iOS: darwinSettings));
     final iosImpl = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
     await iosImpl?.requestPermissions(alert: true, badge: true, sound: true);
@@ -266,10 +371,11 @@ class NotificationService {
   }
   static int _notificationIdFor(String bookingId) => bookingId.hashCode.abs() % 2000000000 + 100;
   static Future<void> cancel(String bookingId) async {
-    try { await _plugin.cancel(_notificationIdFor(bookingId)); } catch (_) {}
+    try {
+      await _plugin.cancel(_notificationIdFor(bookingId));
+    } catch (_) {}
   }
-
-  static Future<void> syncBooking(BookingItem item) async {
+static Future<void> syncBooking(BookingItem item) async {
     final notifId = _notificationIdFor(item.id);
     try { await _plugin.cancel(notifId); } catch (_) {}
     if (item.isArchived || !item.alarmEnabled) return;
@@ -278,31 +384,69 @@ class NotificationService {
     try {
       final scheduled = tz.TZDateTime.from(ringAt, tz.local);
       await _plugin.zonedSchedule(
-        notifId, 'Будильник • ${item.clientName}',
+        notifId,
+        'Будильник • ${item.clientName}',
         item.treatmentNote.isNotEmpty
             ? '${item.treatmentNote} • Запись ${DateFormat('HH:mm').format(item.dateTime)}'
             : 'Запись в ${DateFormat('HH:mm').format(item.dateTime)}',
         scheduled,
         const NotificationDetails(
-          android: AndroidNotificationDetails('manicure_alarm_channel', 'Будильники записей',
-            channelDescription: 'Сигналы о предстоящих клиентах', importance: Importance.max, priority: Priority.high),
-          iOS: DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true)),
+          android: AndroidNotificationDetails(
+            'manicure_alarm_channel',
+            'Будильники записей',
+            channelDescription: 'Сигналы о предстоящих клиентах',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
     } catch (_) {}
   }
-  static Future<void> triggerAlarmNow(BuildContext context, {String title = 'Будильник', String body = 'Проверка'}) async {
+
+  static Future<void> triggerAlarmNow(BuildContext context, {
+    String title = 'Будильник записи',
+    String body = 'Проверка сигнала будильника',
+  }) async {
     if (!context.mounted) return;
-    await showGeneralDialog<void>(context: context, barrierDismissible: true, barrierLabel: 'alarm',
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'alarm',
       transitionDuration: const Duration(milliseconds: 240),
-      pageBuilder: (ctx, _, __) => AlertDialog(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Text(title), content: Text(body),
-        actions: [FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white),
-          onPressed: () => Navigator.pop(ctx), child: const Text('Понятно'))]),
+      pageBuilder: (ctx, _, __) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFF2D55),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
       transitionBuilder: (ctx, anim, _, child) {
         final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-        return FadeTransition(opacity: curved, child: ScaleTransition(scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved), child: child));
-      });
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -313,104 +457,202 @@ class AppStorage {
   static const _kSettings = 'manicure_settings_v4';
   static const _kBlocked = 'manicure_blocked_phones_v4';
   static const _kDossiers = 'manicure_dossiers_v1';
+  static const _kFavorites = 'manicure_favorite_contacts_v1';
 
   static Future<List<BookingItem>> loadBookings() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kBookings);
     if (raw == null || raw.isEmpty) return [];
-    try { final decoded = jsonDecode(raw); if (decoded is! List) return [];
-      return decoded.whereType<Map>().map((e) => BookingItem.fromJson(Map<String, dynamic>.from(e))).toList();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded.whereType<Map>()
+          .map((e) => BookingItem.fromJson(Map<String, dynamic>.from(e))).toList();
     } catch (_) { return []; }
   }
+
   static Future<void> saveBookings(List<BookingItem> items) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kBookings, jsonEncode(items.map((e) => e.toJson()).toList()));
   }
+
   static Future<double> loadWalletBalance() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getDouble(_kWallet) ?? 0.0;
   }
+
   static Future<void> saveWalletBalance(double value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kWallet, value);
   }
+
   static Future<List<WalletPoint>> loadWalletHistory() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kHistory);
     if (raw == null || raw.isEmpty) return [];
-    try { final decoded = jsonDecode(raw); if (decoded is! List) return [];
-      return decoded.whereType<Map>().map((e) => WalletPoint.fromJson(Map<String, dynamic>.from(e))).toList();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded.whereType<Map>()
+          .map((e) => WalletPoint.fromJson(Map<String, dynamic>.from(e))).toList();
     } catch (_) { return []; }
   }
+
   static Future<void> saveWalletHistory(List<WalletPoint> points) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHistory, jsonEncode(points.map((e) => e.toJson()).toList()));
   }
+
   static Future<AppSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kSettings);
     if (raw == null || raw.isEmpty) return const AppSettings();
-    try { final decoded = jsonDecode(raw); if (decoded is! Map) return const AppSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const AppSettings();
       return AppSettings.fromJson(Map<String, dynamic>.from(decoded));
     } catch (_) { return const AppSettings(); }
   }
+
   static Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kSettings, jsonEncode(settings.toJson()));
   }
+
   static Future<Set<String>> loadBlockedPhones() async {
     final prefs = await SharedPreferences.getInstance();
     return (prefs.getStringList(_kBlocked) ?? []).toSet();
   }
+
   static Future<void> saveBlockedPhones(Set<String> blocked) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kBlocked, blocked.toList());
   }
+
   static Future<Map<String, ClientDossier>> loadDossiers() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kDossiers);
     if (raw == null || raw.isEmpty) return {};
-    try { final decoded = jsonDecode(raw); if (decoded is! Map) return {};
-      return decoded.map((k, v) => MapEntry(k.toString(), ClientDossier.fromJson(Map<String, dynamic>.from(v as Map))));
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return decoded.map((k, v) => MapEntry(k.toString(),
+          ClientDossier.fromJson(Map<String, dynamic>.from(v as Map))));
     } catch (_) { return {}; }
   }
+
   static Future<void> saveDossiers(Map<String, ClientDossier> map) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kDossiers, jsonEncode(map.map((k, v) => MapEntry(k, v.toJson()))));
+    await prefs.setString(_kDossiers,
+        jsonEncode(map.map((k, v) => MapEntry(k, v.toJson()))));
+  }
+
+  static Future<Set<String>> loadFavoriteContacts() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_kFavorites) ?? []).toSet();
+  }
+
+  static Future<void> saveFavoriteContacts(Set<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kFavorites, ids.toList());
+  }
+
+  static Future<String?> loadWalletPin() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('wallet_pin');
+  }
+
+  static Future<void> saveWalletPin(String pin) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('wallet_pin', pin);
   }
 }
 
 class ManicureNotebookApp extends StatefulWidget {
   const ManicureNotebookApp({super.key});
-  static _ManicureNotebookAppState? of(BuildContext context) => context.findAncestorStateOfType<_ManicureNotebookAppState>();
-  @override State<ManicureNotebookApp> createState() => _ManicureNotebookAppState();
+  static _ManicureNotebookAppState? of(BuildContext context) =>
+      context.findAncestorStateOfType<_ManicureNotebookAppState>();
+  @override
+  State<ManicureNotebookApp> createState() => _ManicureNotebookAppState();
 }
 
-class _ManicureNotebookAppState extends State<ManicureNotebookApp> {
+class _ManicureNotebookAppState extends State<ManicureNotebookApp>
+    with SingleTickerProviderStateMixin {
   ThemeMode _themeMode = ThemeMode.light;
-  void setDarkMode(bool dark) { setState(() { _themeMode = dark ? ThemeMode.dark : ThemeMode.light; }); }
-  @override Widget build(BuildContext context) {
-    return MaterialApp(title: 'Блокнот мастера', debugShowCheckedModeBanner: false, themeMode: _themeMode,
-      theme: ThemeData(useMaterial3: true, brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFFF2D55), brightness: Brightness.light, surface: const Color(0xFFFFFFFF)),
-        scaffoldBackgroundColor: const Color(0xFFF2F2F7)),
-      darkTheme: ThemeData(useMaterial3: true, brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFFF2D55), brightness: Brightness.dark, surface: const Color(0xFF1C1C1E)),
-        scaffoldBackgroundColor: const Color(0xFF000000)),
-      home: const MasterHomeScreen());
+  late AnimationController _themeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+  }
+
+  @override
+  void dispose() {
+    _themeAnim.dispose();
+    super.dispose();
+  }
+
+  void setDarkMode(bool dark) {
+    _themeAnim.forward(from: 0);
+    setState(() { _themeMode = dark ? ThemeMode.dark : ThemeMode.light; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Блокнот мастера',
+      debugShowCheckedModeBanner: false,
+      themeMode: _themeMode,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFFF2D55),
+          brightness: Brightness.light,
+          surface: const Color(0xFFFFFFFF),
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF5F5F7),
+        cardTheme: CardTheme(
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFFF2D55),
+          brightness: Brightness.dark,
+          surface: const Color(0xFF1C1C1E),
+        ),
+        scaffoldBackgroundColor: const Color(0xFF000000),
+        cardTheme: CardTheme(
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+      ),
+      home: const MasterHomeScreen(),
+    );
   }
 }
 
 class MasterHomeScreen extends StatefulWidget {
   const MasterHomeScreen({super.key});
-  @override State<MasterHomeScreen> createState() => _MasterHomeScreenState();
+  @override
+  State<MasterHomeScreen> createState() => _MasterHomeScreenState();
 }
 
-class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBindingObserver {
+class _MasterHomeScreenState extends State<MasterHomeScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _tabIndex = 0;
   int _prevTabIndex = 0;
-  int _clientSubTab = 0; // 0=История, 1=Досье, 2=Контакты
+  int _clientSubTab = 0;
   String _dossierSearch = '';
+  String _contactSearch = '';
   bool _loading = true;
   List<BookingItem> _bookings = [];
   double _walletBalance = 0.0;
@@ -419,26 +661,95 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
   Set<String> _blockedPhones = {};
   Map<String, ClientDossier> _dossiers = {};
   List<Contact> _phoneContacts = [];
+  Set<String> _favoriteContactIds = {};
   bool _contactsLoaded = false;
   bool _contactsPermissionDenied = false;
+  late AnimationController _fabAnim;
+  late AnimationController _cardAnim;
 
-  @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); _loadAndSync(initial: true); }
-  @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState state) { if (state == AppLifecycleState.resumed) _loadAndSync(initial: false); }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _fabAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    )..forward();
+    _cardAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _loadAndSync(initial: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _fabAnim.dispose();
+    _cardAnim.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadAndSync(initial: false);
+      if (_contactsPermissionDenied || !_contactsLoaded) {
+        _loadContacts();
+      }
+    }
+  }
 
   Future<void> _loadContacts() async {
-    if (_contactsLoaded || _contactsPermissionDenied) return;
-    if (!await FlutterContacts.requestPermission()) {
+    if (_contactsLoaded) return;
+    final permission = await FlutterContacts.requestPermission(
+      withRetry: true,
+      openSettings: true,
+    );
+    if (!permission) {
       _contactsPermissionDenied = true;
+      _contactsLoaded = false;
       if (mounted) setState(() {});
       return;
     }
-    final contacts = await FlutterContacts.getContacts(withProperties: true, withPhoto: false);
-    if (mounted) setState(() { _phoneContacts = contacts; _contactsLoaded = true; });
+    try {
+      final contacts = await FlutterContacts.getContacts(
+        withProperties: true,
+        withPhoto: false,
+      );
+      final favorites = await AppStorage.loadFavoriteContacts();
+      if (mounted) {
+        setState(() {
+          _phoneContacts = contacts;
+          _favoriteContactIds = favorites;
+          _contactsLoaded = true;
+          _contactsPermissionDenied = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _contactsPermissionDenied = true;
+          _contactsLoaded = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleFavorite(String contactId) async {
+    final next = Set<String>.from(_favoriteContactIds);
+    if (next.contains(contactId)) {
+      next.remove(contactId);
+    } else {
+      next.add(contactId);
+    }
+    await AppStorage.saveFavoriteContacts(next);
+    if (mounted) setState(() => _favoriteContactIds = next);
   }
 
   Future<void> _recordWalletPoint(double newBalance, String label) async {
-    final next = [..._walletHistory, WalletPoint(time: DateTime.now(), balance: newBalance, label: label)];
+    final next = [..._walletHistory,
+        WalletPoint(time: DateTime.now(), balance: newBalance, label: label)];
     final trimmed = next.length > 60 ? next.sublist(next.length - 60) : next;
     await AppStorage.saveWalletHistory(trimmed);
     if (mounted) setState(() => _walletHistory = trimmed);
@@ -453,7 +764,10 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
     final dossiers = await AppStorage.loadDossiers();
     if (initial && mounted) {
       ManicureNotebookApp.of(context)?.setDarkMode(sett.darkMode);
-      _walletHistory = history.isEmpty ? [WalletPoint(time: DateTime.now(), balance: wallet, label: 'Старт')] : history;
+      _walletHistory = history.isEmpty
+          ? [WalletPoint(time: DateTime.now(), balance: wallet, label: 'Старт')]
+          : history;
+      _cardAnim.forward(from: 0);
     }
     final now = DateTime.now();
     bool changed = false, walletChanged = false;
@@ -463,25 +777,49 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
       var current = item;
       final alarmAt = current.effectiveAlarmTime;
       if (!current.isArchived && current.alarmEnabled && !current.alarmFired &&
-          alarmAt != null && !alarmAt.isAfter(now) && now.difference(alarmAt) <= const Duration(minutes: 15)) {
-        current = current.copyWith(alarmFired: true); changed = true; dueAlarms.add(current);
+          alarmAt != null && !alarmAt.isAfter(now) &&
+          now.difference(alarmAt) <= const Duration(minutes: 15)) {
+        current = current.copyWith(alarmFired: true);
+        changed = true;
+        dueAlarms.add(current);
       }
       if (!current.isArchived && !current.dateTime.isAfter(now)) {
         await NotificationService.cancel(current.id);
-        if (!current.paidToBalance) { wallet += current.masterAmount; walletChanged = true; }
-        current = current.copyWith(isArchived: true, archiveStatus: ArchiveStatus.completed, paidToBalance: true, alarmEnabled: false);
+        if (!current.paidToBalance) {
+          wallet += current.masterAmount;
+          walletChanged = true;
+        }
+        current = current.copyWith(
+          isArchived: true,
+          archiveStatus: ArchiveStatus.completed,
+          paidToBalance: true,
+          alarmEnabled: false,
+        );
         changed = true;
       }
       nextList.add(current);
     }
-    if (changed || initial) { await AppStorage.saveBookings(nextList); await AppStorage.saveWalletBalance(wallet); }
+    if (changed || initial) {
+      await AppStorage.saveBookings(nextList);
+      await AppStorage.saveWalletBalance(wallet);
+    }
     if (walletChanged) await _recordWalletPoint(wallet, 'Автозавершение записи');
     if (!mounted) return;
-    setState(() { _bookings = nextList; _walletBalance = wallet; _settings = sett; _blockedPhones = blocked; _dossiers = dossiers; _loading = false; });
+    setState(() {
+      _bookings = nextList;
+      _walletBalance = wallet;
+      _settings = sett;
+      _blockedPhones = blocked;
+      _dossiers = dossiers;
+      _loading = false;
+    });
     for (final alarmItem in dueAlarms) {
       if (!mounted) break;
-      await NotificationService.triggerAlarmNow(context, title: 'Будильник • ${alarmItem.clientName}',
-        body: alarmItem.treatmentNote.isNotEmpty ? '${alarmItem.treatmentNote} • Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}' : 'Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}');
+      await NotificationService.triggerAlarmNow(context,
+        title: 'Будильник • ${alarmItem.clientName}',
+        body: alarmItem.treatmentNote.isNotEmpty
+            ? '${alarmItem.treatmentNote} • Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}'
+            : 'Запись в ${DateFormat('HH:mm').format(alarmItem.dateTime)}');
     }
   }
 
@@ -496,111 +834,164 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
   List<ClientProfile> _buildClients(List<BookingItem> all, {required bool blockedOnly}) {
     final map = <String, List<BookingItem>>{};
     for (final b in all) {
-      final cleanPhone = b.phone.trim(); if (cleanPhone.isEmpty) continue;
-      final key = normalizePhoneKey(cleanPhone); if (key.isEmpty) continue;
+      final cleanPhone = b.phone.trim();
+      if (cleanPhone.isEmpty) continue;
+      final key = normalizePhoneKey(cleanPhone);
+      if (key.isEmpty) continue;
       map.putIfAbsent(key, () => []).add(b);
     }
-    final clients = map.entries.where((entry) => _blockedPhones.contains(entry.key) == blockedOnly).map((entry) {
+    final clients = map.entries
+        .where((entry) => _blockedPhones.contains(entry.key) == blockedOnly)
+        .map((entry) {
       final items = entry.value..sort((a, b) => b.dateTime.compareTo(a.dateTime));
       final latest = items.first;
       final infoList = items.map((i) => i.clientInfo.trim()).where((s) => s.isNotEmpty).toList();
       final countedItems = items.where((i) => i.archiveStatus != ArchiveStatus.noShow).toList();
       final earned = countedItems.fold<double>(0.0, (sum, i) => sum + i.masterAmount);
-      return ClientProfile(phoneKey: entry.key, displayName: latest.clientName, phone: latest.phone.trim(),
-        clientInfo: infoList.isNotEmpty ? infoList.first : '', visitsCount: countedItems.length, totalEarned: earned,
-        lastVisit: latest.dateTime, lastNote: latest.treatmentNote, isBlocked: blockedOnly,
-        reliability: _reliability(items), hasDossier: _dossiers.containsKey(entry.key));
+      return ClientProfile(
+        phoneKey: entry.key,
+        displayName: latest.clientName,
+        phone: latest.phone.trim(),
+        clientInfo: infoList.isNotEmpty ? infoList.first : '',
+        visitsCount: countedItems.length,
+        totalEarned: earned,
+        lastVisit: latest.dateTime,
+        lastNote: latest.treatmentNote,
+        isBlocked: blockedOnly,
+        reliability: _reliability(items),
+        hasDossier: _dossiers.containsKey(entry.key),
+      );
     }).toList();
     clients.sort((a, b) => b.lastVisit.compareTo(a.lastVisit));
     return clients;
   }
 
   List<BookingItem> _visitsOf(ClientProfile c) => _bookings
-      .where((b) => normalizePhoneKey(b.phone).isNotEmpty && normalizePhoneKey(b.phone) == c.phoneKey).toList()
+      .where((b) => normalizePhoneKey(b.phone).isNotEmpty &&
+          normalizePhoneKey(b.phone) == c.phoneKey).toList()
     ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
   Future<void> _toggleBlockClient(ClientProfile client) async {
     final nextBlocked = Set<String>.from(_blockedPhones);
     final nowBlocked = !nextBlocked.contains(client.phoneKey);
-    if (nowBlocked) nextBlocked.add(client.phoneKey); else nextBlocked.remove(client.phoneKey);
+    if (nowBlocked) nextBlocked.add(client.phoneKey);
+    else nextBlocked.remove(client.phoneKey);
     await AppStorage.saveBlockedPhones(nextBlocked);
     if (!mounted) return;
     setState(() => _blockedPhones = nextBlocked);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating,
-      content: Text(nowBlocked ? '${client.displayName} добавлен в чёрный список' : '${client.displayName} убран из чёрного списка')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text(nowBlocked
+          ? '${client.displayName} добавлен в чёрный список'
+          : '${client.displayName} убран из чёрного списка')));
   }
 
   Future<void> createBooking({BookingItem? preset}) async {
-    final created = await showModalBottomSheet<BookingItem>(context: context, isScrollControlled: true,
+    final created = await showModalBottomSheet<BookingItem>(
+      context: context,
+      isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _CreateBookingSheet(settings: _settings, preset: preset));
     if (created == null) return;
     final now = DateTime.now();
     final alreadyPassed = !created.dateTime.isAfter(now);
-    final savedItem = created.copyWith(isArchived: alreadyPassed, archiveStatus: ArchiveStatus.completed, paidToBalance: alreadyPassed);
-    final nextList = [..._bookings, savedItem]..sort((a, b) => a.dateTime.compareTo(b.dateTime));
-    final nextWallet = alreadyPassed ? _walletBalance + savedItem.masterAmount : _walletBalance;
-    await AppStorage.saveBookings(nextList); await AppStorage.saveWalletBalance(nextWallet);
+    final savedItem = created.copyWith(
+      isArchived: alreadyPassed,
+      archiveStatus: ArchiveStatus.completed,
+      paidToBalance: alreadyPassed);
+    final nextList = [..._bookings, savedItem]
+      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    final nextWallet = alreadyPassed
+        ? _walletBalance + savedItem.masterAmount : _walletBalance;
+    await AppStorage.saveBookings(nextList);
+    await AppStorage.saveWalletBalance(nextWallet);
     if (alreadyPassed) await _recordWalletPoint(nextWallet, 'Запись: ${savedItem.clientName}');
     else await NotificationService.syncBooking(savedItem);
     if (!mounted) return;
-    setState(() { _bookings = nextList; _walletBalance = nextWallet; _tabIndex = alreadyPassed ? 5 : 0; });
+    setState(() {
+      _bookings = nextList;
+      _walletBalance = nextWallet;
+      _tabIndex = alreadyPassed ? 5 : 0;
+    });
   }
 
   Future<void> _openBookingDetails(BookingItem item) async {
-    final action = await showModalBottomSheet<String>(context: context,
+    final action = await showModalBottomSheet<String>(
+      context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => _BookingDetailsSheet(item: item, onCall: () => PhoneHelper.dial(context, item.phone)));
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => _BookingDetailsSheet(
+        item: item, onCall: () => PhoneHelper.dial(context, item.phone)));
     if (action == null) return;
     if (action == 'archive_manual' || action == 'no_show') {
       final isNoShow = action == 'no_show';
       await NotificationService.cancel(item.id);
-      var nextWallet = _walletBalance; bool refunded = false;
+      var nextWallet = _walletBalance;
+      bool refunded = false;
       final nextList = _bookings.map((b) {
         if (b.id != item.id) return b;
         if (b.paidToBalance) { nextWallet -= b.masterAmount; refunded = true; }
-        return b.copyWith(isArchived: true, archiveStatus: isNoShow ? ArchiveStatus.noShow : ArchiveStatus.deletedManual, alarmEnabled: false, paidToBalance: false);
+        return b.copyWith(
+          isArchived: true,
+          archiveStatus: isNoShow ? ArchiveStatus.noShow : ArchiveStatus.deletedManual,
+          alarmEnabled: false, paidToBalance: false);
       }).toList();
-      await AppStorage.saveBookings(nextList); await AppStorage.saveWalletBalance(nextWallet);
-      if (refunded) await _recordWalletPoint(nextWallet, isNoShow ? 'Клиент не пришёл: ${item.clientName}' : 'Снятие за удалённую запись');
+      await AppStorage.saveBookings(nextList);
+      await AppStorage.saveWalletBalance(nextWallet);
+      if (refunded) await _recordWalletPoint(nextWallet,
+          isNoShow ? 'Клиент не пришёл: ${item.clientName}' : 'Снятие за удалённую запись');
       if (!mounted) return;
       setState(() { _bookings = nextList; _walletBalance = nextWallet; });
-      if (isNoShow) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(behavior: SnackBarBehavior.floating,
-        content: Text('Отмечено: клиент не пришёл (деньги и визит не считаются)')));
+      if (isNoShow) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(behavior: SnackBarBehavior.floating,
+          content: Text('Отмечено: клиент не пришёл (деньги и визит не считаются)')));
     }
   }
 
   Future<void> _updateBooking(BookingItem updated) async {
     final nextList = _bookings.map((b) => b.id == updated.id ? updated : b).toList();
-    await AppStorage.saveBookings(nextList); await NotificationService.syncBooking(updated);
-    if (!mounted) return; setState(() => _bookings = nextList);
+    await AppStorage.saveBookings(nextList);
+    await NotificationService.syncBooking(updated);
+    if (!mounted) return;
+    setState(() => _bookings = nextList);
   }
 
   Future<void> _pickCustomAlarmTime(BookingItem item) async {
     final base = item.customAlarmTime ?? item.dateTime.subtract(const Duration(minutes: 20));
     final picked = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(base));
     if (picked == null) return;
-    final chosen = DateTime(item.dateTime.year, item.dateTime.month, item.dateTime.day, picked.hour, picked.minute);
-    await _updateBooking(item.copyWith(alarmEnabled: true, alarmMode: AlarmMode.customTime, customAlarmTime: chosen, alarmFired: false));
+    final chosen = DateTime(item.dateTime.year, item.dateTime.month,
+        item.dateTime.day, picked.hour, picked.minute);
+    await _updateBooking(item.copyWith(
+      alarmEnabled: true, alarmMode: AlarmMode.customTime,
+      customAlarmTime: chosen, alarmFired: false));
   }
 
   Future<void> _openClientMenu(ClientProfile client) async {
-    final action = await showModalBottomSheet<String>(context: context, isScrollControlled: true,
+    final action = await showModalBottomSheet<String>(
+      context: context, isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _ClientMenuSheet(client: client, visits: _visitsOf(client), dossier: _dossiers[client.phoneKey]));
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _ClientMenuSheet(
+        client: client, visits: _visitsOf(client),
+        dossier: _dossiers[client.phoneKey]));
     if (action == null) return;
     if (action == 'block') await _toggleBlockClient(client);
     else if (action == 'dossier') await _openDossierEditor(client);
   }
 
   Future<void> _openDossierEditor(ClientProfile client, {ClientDossier? existing}) async {
-    final saved = await showModalBottomSheet<ClientDossier>(context: context, isScrollControlled: true,
+    final saved = await showModalBottomSheet<ClientDossier>(
+      context: context, isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _DossierEditorSheet(phoneKey: client.phoneKey, name: client.displayName,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _DossierEditorSheet(
+        phoneKey: client.phoneKey, name: client.displayName,
         phone: client.phone, initial: existing ?? _dossiers[client.phoneKey]));
     if (saved == null) return;
     final next = Map<String, ClientDossier>.from(_dossiers);
@@ -608,49 +999,87 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
     await AppStorage.saveDossiers(next);
     if (!mounted) return;
     setState(() => _dossiers = next);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text('Досье «${saved.name}» сохранено')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(behavior: SnackBarBehavior.floating,
+        content: Text('Досье «${saved.name}» сохранено')));
   }
 
   Future<void> _editWalletWithPin() async {
+    final savedPin = await AppStorage.loadWalletPin();
     final pinCtrl = TextEditingController();
     final amountCtrl = TextEditingController(text: _walletBalance.toStringAsFixed(0));
-    final result = await showDialog<double>(context: context, builder: (ctx) {
-      String? errorText;
-      return StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
-        backgroundColor: Theme.of(context).colorScheme.surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Редактировать кошелёк'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: pinCtrl, keyboardType: TextInputType.number, obscureText: true,
-            decoration: InputDecoration(labelText: 'Пароль доступа', errorText: errorText, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
-          const SizedBox(height: 12),
-          TextField(controller: amountCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Новая сумма чистой прибыли', border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-          FilledButton(onPressed: () {
-            if (pinCtrl.text.trim() != '2005') { setDialogState(() => errorText = 'Неверный пароль'); return; }
-            final parsed = double.tryParse(amountCtrl.text.replaceAll(',', '.').trim());
-            if (parsed == null || parsed < 0) { setDialogState(() => errorText = 'Введи корректную сумму'); return; }
-            Navigator.pop(ctx, parsed);
-          }, style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white),
-            child: const Text('Сохранить')),
-        ]));
-    });
+    final newPinCtrl = TextEditingController();
+
+    final result = await showDialog<double>(
+      context: context,
+      builder: (ctx) {
+        String? errorText;
+        return StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Редактировать кошелёк'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (savedPin != null && savedPin.isNotEmpty) ...[
+                TextField(controller: pinCtrl, keyboardType: TextInputType.number, obscureText: true,
+                  decoration: InputDecoration(labelText: 'Введи свой пароль', errorText: errorText,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
+                const SizedBox(height: 12),
+              ],
+              TextField(controller: amountCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: 'Новая сумма чистой прибыли',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
+              const SizedBox(height: 12),
+              TextField(controller: newPinCtrl, keyboardType: TextInputType.number, obscureText: true,
+                decoration: InputDecoration(
+                  labelText: savedPin == null || savedPin.isEmpty
+                      ? 'Придумай пароль (4 цифры)'
+                      : 'Новый пароль (оставь пустым, чтобы не менять)',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
+              const SizedBox(height: 8),
+              const Text('Пароль нужен только для защиты кошелька. Запомни его — восстановить нельзя.',
+                style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93))),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+            FilledButton(onPressed: () {
+              if (savedPin != null && savedPin.isNotEmpty && pinCtrl.text.trim() != savedPin) {
+                setDialogState(() => errorText = 'Неверный пароль'); return;
+              }
+              final parsed = double.tryParse(amountCtrl.text.replaceAll(',', '.').trim());
+              if (parsed == null || parsed < 0) {
+                setDialogState(() => errorText = 'Введи корректную сумму'); return;
+              }
+              final newPin = newPinCtrl.text.trim();
+              if (newPin.isNotEmpty) AppStorage.saveWalletPin(newPin);
+              Navigator.pop(ctx, parsed);
+            }, style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white),
+              child: const Text('Сохранить')),
+          ],
+        ));
+      });
     if (result == null) return;
-    await AppStorage.saveWalletBalance(result); await _recordWalletPoint(result, 'Ручная правка');
-    if (!mounted) return; setState(() => _walletBalance = result);
+    await AppStorage.saveWalletBalance(result);
+    await _recordWalletPoint(result, 'Ручная правка');
+    if (!mounted) return;
+    setState(() => _walletBalance = result);
   }
 
   Future<void> openSettings() async {
-    final updated = await showModalBottomSheet<AppSettings>(context: context, isScrollControlled: true,
+    final updated = await showModalBottomSheet<AppSettings>(
+      context: context, isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _SettingsSheet(settings: _settings));
     if (updated == null) return;
     await AppStorage.saveSettings(updated);
     ManicureNotebookApp.of(context)?.setDarkMode(updated.darkMode);
-    if (!mounted) return; setState(() => _settings = updated);
+    if (!mounted) return;
+    setState(() => _settings = updated);
   }
 
   Widget _contactsTab() {
@@ -668,14 +1097,21 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         Center(
           child: FilledButton.icon(
             onPressed: () async {
+              setState(() {
+                _contactsPermissionDenied = false;
+                _contactsLoaded = false;
+              });
               if (Platform.isAndroid) {
-  await launchUrl(Uri.parse('intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:manicure_app;end'));
-} else if (Platform.isIOS) {
-  await launchUrl(Uri.parse('app-settings:'));
-}
-              await Future.delayed(const Duration(seconds: 1));
-              if (mounted) setState(() { _contactsPermissionDenied = false; _contactsLoaded = false; });
-              _loadContacts();
+                await launchUrl(
+                  Uri.parse('package:manicure_app'),
+                  mode: LaunchMode.externalApplication,
+                );
+              } else if (Platform.isIOS) {
+                await launchUrl(
+                  Uri.parse('app-settings:'),
+                  mode: LaunchMode.externalApplication,
+                );
+              }
             },
             icon: const Icon(Icons.settings),
             label: const Text('Открыть настройки'),
@@ -686,34 +1122,47 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
       ] else if (_phoneContacts.isEmpty) ...[
         const _EmptyCard(text: 'Телефонная книга пуста.\nДобавь контакты в телефон, и они появятся здесь.'),
       ] else ...[
-        TextField(onChanged: (v) => setState(() => _dossierSearch = v),
+        TextField(onChanged: (v) => setState(() => _contactSearch = v),
           decoration: InputDecoration(hintText: 'Поиск по имени или номеру…',
             prefixIcon: const Icon(Icons.search), filled: true,
             fillColor: Theme.of(context).colorScheme.surface,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
         const SizedBox(height: 12),
-        ..._phoneContacts
-          .where((c) {
-            if (_dossierSearch.trim().isEmpty) return true;
-            final q = _dossierSearch.toLowerCase();
-            final name = (c.displayName ?? '').toLowerCase();
-            final phones = c.phones.map((p) => p.number).join(' ').toLowerCase();
-            return name.contains(q) || phones.contains(q);
-          })
-          .take(200)
-          .map((c) => _ContactCard(
-            contact: c,
-            onCall: () => PhoneHelper.dial(context, c.phones.isNotEmpty ? c.phones.first.number : ''),
-            onAddBooking: () {
-              final phone = c.phones.isNotEmpty ? c.phones.first.number : '';
-              createBooking(preset: BookingItem(
-                id: '', dateTime: DateTime.now().add(const Duration(hours: 1)),
-                clientName: c.displayName ?? 'Клиент', phone: phone,
-                fullPrice: 0, masterAmount: 0));
-            },
-          )),
+        ..._getSortedContacts().take(200).map((c) => _ContactCard(
+          contact: c,
+          isFavorite: _favoriteContactIds.contains(c.id),
+          onToggleFavorite: () => _toggleFavorite(c.id),
+          onCall: () => PhoneHelper.dial(context, c.phones.isNotEmpty ? c.phones.first.number : ''),
+          onAddBooking: () {
+            final phone = c.phones.isNotEmpty ? c.phones.first.number : '';
+            createBooking(preset: BookingItem(
+              id: '', dateTime: DateTime.now().add(const Duration(hours: 1)),
+              clientName: c.displayName ?? 'Клиент', phone: phone,
+              fullPrice: 0, masterAmount: 0));
+          },
+        )),
       ],
     ]);
+  }
+
+  List<Contact> _getSortedContacts() {
+    var filtered = _phoneContacts.where((c) {
+      if (_contactSearch.trim().isEmpty) return true;
+      final q = _contactSearch.toLowerCase();
+      final name = (c.displayName ?? '').toLowerCase();
+      final phones = c.phones.map((p) => p.number).join(' ').toLowerCase();
+      return name.contains(q) || phones.contains(q);
+    }).toList();
+
+    filtered.sort((a, b) {
+      final aFav = _favoriteContactIds.contains(a.id);
+      final bFav = _favoriteContactIds.contains(b.id);
+      if (aFav && !bFav) return -1;
+      if (!aFav && bFav) return 1;
+      return (a.displayName ?? '').compareTo(b.displayName ?? '');
+    });
+
+    return filtered;
   }
 
   Widget _clientsTab(List<ClientProfile> activeClients) {
@@ -733,7 +1182,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         ButtonSegment(value: 1, icon: Icon(Icons.book_outlined), label: Text('Досье')),
         ButtonSegment(value: 2, icon: Icon(Icons.contacts), label: Text('Контакты')),
       ], selected: {_clientSubTab}, onSelectionChanged: (s) {
-        setState(() { _clientSubTab = s.first; _dossierSearch = ''; });
+        setState(() { _clientSubTab = s.first; _dossierSearch = ''; _contactSearch = ''; });
         if (_clientSubTab == 2) _loadContacts();
       }),
       const SizedBox(height: 12),
@@ -845,17 +1294,20 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
               ManicureNotebookApp.of(context)?.setDarkMode(next.darkMode);
               if (mounted) setState(() => _settings = next);
             },
-            icon: AnimatedSwitcher(duration: const Duration(milliseconds: 220),
+            icon: AnimatedSwitcher(duration: const Duration(milliseconds: 500),
               transitionBuilder: (child, anim) => RotationTransition(turns: anim, child: child),
               child: Icon(_settings.darkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
                 key: ValueKey(_settings.darkMode)))),
           IconButton(tooltip: 'Настройки', onPressed: openSettings, icon: const Icon(Icons.settings_outlined)),
         ]),
-      floatingActionButton: _tabIndex == 0 ? FloatingActionButton.extended(
-        heroTag: 'add', onPressed: () => createBooking(),
-        backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Запись', style: TextStyle(fontWeight: FontWeight.w600))) : null,
+      floatingActionButton: _tabIndex == 0 ? ScaleTransition(
+        scale: Tween<double>(begin: 0.0, end: 1.0).animate(CurvedAnimation(
+          parent: _fabAnim, curve: Curves.elasticOut)),
+        child: FloatingActionButton.extended(
+          heroTag: 'add', onPressed: () => createBooking(),
+          backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Запись', style: TextStyle(fontWeight: FontWeight.w600)))) : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex, indicatorColor: const Color(0xFFFFE5EC),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -878,11 +1330,11 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         child: _loading ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(onRefresh: () => _loadAndSync(initial: true),
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 120), children: [
-              AnimatedSwitcher(duration: const Duration(milliseconds: 340),
+              AnimatedSwitcher(duration: const Duration(milliseconds: 400),
                 switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, anim) => FadeTransition(opacity: anim,
-                  child: SlideTransition(position: Tween<Offset>(begin: Offset(dir * 0.12, 0.03), end: Offset.zero).animate(anim),
-                    child: ScaleTransition(scale: Tween<double>(begin: 0.96, end: 1.0).animate(anim), child: child))),
+                  child: SlideTransition(position: Tween<Offset>(begin: Offset(dir * 0.15, 0.05), end: Offset.zero).animate(anim),
+                    child: ScaleTransition(scale: Tween<double>(begin: 0.95, end: 1.0).animate(anim), child: child))),
                 child: _buildTabContent(upcoming: upcoming, archive: archive,
                   activeClients: activeClients, blockedClients: blockedClients, completedCount: completedCount)),
             ])),
@@ -895,11 +1347,12 @@ class _AnimatedEntry extends StatelessWidget {
   final int index; final Widget child;
   const _AnimatedEntry({required this.index, required this.child});
   @override Widget build(BuildContext context) {
-    final delayMs = (index * 35).clamp(0, 240);
+    final delayMs = (index * 40).clamp(0, 300);
     return TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: 240 + delayMs), curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: 300 + delayMs), curve: Curves.easeOutCubic,
       builder: (context, value, _) => Opacity(opacity: value,
-        child: Transform.translate(offset: Offset(0, (1.0 - value) * 10), child: child)));
+        child: Transform.translate(offset: Offset(0, (1.0 - value) * 15),
+          child: Transform.scale(scale: 0.95 + (value * 0.05), child: child))));
   }
 }
 
@@ -908,9 +1361,9 @@ class _ReliabilityDot extends StatelessWidget {
   const _ReliabilityDot(this.level);
   @override Widget build(BuildContext context) {
     return Tooltip(message: level.label,
-      child: Container(width: 12, height: 12,
+      child: Container(width: 14, height: 14,
         decoration: BoxDecoration(color: level.color, shape: BoxShape.circle,
-          boxShadow: [BoxShadow(color: level.color.withValues(alpha: 0.5), blurRadius: 6)])));
+          boxShadow: [BoxShadow(color: level.color.withValues(alpha: 0.6), blurRadius: 8, spreadRadius: 2)])));
   }
 }
 
@@ -920,30 +1373,43 @@ class _WalletCard extends StatelessWidget {
   const _WalletCard({required this.balance, required this.salonPercent, required this.completedVisits, required this.history, required this.onEdit});
   @override Widget build(BuildContext context) {
     final points = history.isEmpty ? [WalletPoint(time: DateTime.now(), balance: balance)] : history;
-    return Container(padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(20)),
+    return Container(padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Theme.of(context).colorScheme.surface, Theme.of(context).colorScheme.surface.withValues(alpha: 0.9)]),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 20, offset: const Offset(0, 10))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('ЧИСТАЯ ПРИБЫЛЬ (−${salonPercent.toStringAsFixed(0)}% САЛОНУ)',
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: Color(0xFF8E8E93))),
-        const SizedBox(height: 8),
-        TweenAnimationBuilder<double>(tween: Tween(begin: balance, end: balance), duration: const Duration(milliseconds: 350),
-          builder: (context, animatedBalance, _) => Text(animatedBalance.toStringAsFixed(0),
-            style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w800, letterSpacing: -0.6))),
+        Text('ЧИСТАЯ ПРИБЫЛЬ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+          letterSpacing: 1.5, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
         const SizedBox(height: 4),
-        Text('Выполнено записей: $completedVisits', style: const TextStyle(fontSize: 13, color: Color(0xFF8E8E93))),
-        const SizedBox(height: 14),
+        Text('−${salonPercent.toStringAsFixed(0)}% САЛОНУ',
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5))),
+        const SizedBox(height: 12),
+        TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: balance), duration: const Duration(milliseconds: 800),
+          curve: Curves.easeOutCubic,
+          builder: (context, animatedBalance, _) => Text(animatedBalance.toStringAsFixed(0),
+            style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w800, letterSpacing: -1))),
+        const SizedBox(height: 6),
+        Text('Выполнено записей: $completedVisits',
+          style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
+        const SizedBox(height: 16),
         FilledButton.tonalIcon(onPressed: onEdit,
-          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFFE5EC), foregroundColor: const Color(0xFFFF2D55),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFFFE5EC), foregroundColor: const Color(0xFFFF2D55),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12)),
           icon: const Icon(Icons.lock_outline, size: 18),
           label: const Text('Редактировать баланс', style: TextStyle(fontWeight: FontWeight.w700))),
-        const SizedBox(height: 20),
-        const Text('Динамика баланса', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        SizedBox(height: 130, width: double.infinity,
-          child: TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: 1.0), duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOutCubic,
-            builder: (context, progress, _) => CustomPaint(painter: _WalletChartPainter(points: points, progress: progress)))),
+        const SizedBox(height: 24),
+        Text('Динамика баланса', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8))),
+        const SizedBox(height: 12),
+        SizedBox(height: 140, width: double.infinity,
+          child: TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 800), curve: Curves.easeOutCubic,
+            builder: (context, progress, _) => CustomPaint(
+              painter: _WalletChartPainter(points: points, progress: progress)))),
       ]));
   }
 }
@@ -974,14 +1440,16 @@ class _WalletChartPainter extends CustomPainter {
     fillPath.lineTo(pointAt(points.length - 1).dx, size.height); fillPath.close();
     final fillPaint = Paint()..style = PaintingStyle.fill
       ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [const Color(0xFFFF2D55).withValues(alpha: 0.28), const Color(0xFFFF2D55).withValues(alpha: 0.02)])
+        colors: [const Color(0xFFFF2D55).withValues(alpha: 0.3), const Color(0xFFFF2D55).withValues(alpha: 0.0)])
         .createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawPath(fillPath, fillPaint);
-    final linePaint = Paint()..color = const Color(0xFFFF2D55)..strokeWidth = 2.5
+    final linePaint = Paint()..color = const Color(0xFFFF2D55)..strokeWidth = 3.0
       ..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
     canvas.drawPath(linePath, linePaint);
     final dotPaint = Paint()..color = const Color(0xFFFF2D55);
-    for (int i = 0; i < points.length; i++) canvas.drawCircle(pointAt(i), i == points.length - 1 ? 4.2 : 2.5, dotPaint);
+    for (int i = 0; i < points.length; i++) {
+      canvas.drawCircle(pointAt(i), i == points.length - 1 ? 5.0 : 3.0, dotPaint);
+    }
   }
   @override bool shouldRepaint(covariant _WalletChartPainter oldDelegate) => oldDelegate.points != points || oldDelegate.progress != progress;
 }
@@ -991,9 +1459,9 @@ class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title, required this.subtitle});
   @override Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 2),
-      Text(subtitle, style: const TextStyle(fontSize: 13, color: Color(0xFF8E8E93))),
+      Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 4),
+      Text(subtitle, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
     ]);
   }
 }
@@ -1002,37 +1470,56 @@ class _EmptyCard extends StatelessWidget {
   final String text;
   const _EmptyCard({required this.text});
   @override Widget build(BuildContext context) {
-    return Container(padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(18)),
-      child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF8E8E93))));
+    return Container(padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(20)),
+      child: Text(text, textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 14, height: 1.5, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))));
   }
 }
 
 class _ContactCard extends StatelessWidget {
   final Contact contact;
+  final bool isFavorite;
+  final VoidCallback onToggleFavorite;
   final VoidCallback onCall;
   final VoidCallback onAddBooking;
-  const _ContactCard({required this.contact, required this.onCall, required this.onAddBooking});
+  const _ContactCard({
+    required this.contact, required this.isFavorite, required this.onToggleFavorite,
+    required this.onCall, required this.onAddBooking,
+  });
   @override Widget build(BuildContext context) {
     final name = contact.displayName ?? 'Без имени';
     final phone = contact.phones.isNotEmpty ? contact.phones.first.number : '';
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    return Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(18)),
+    return Container(margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: isFavorite ? Border.all(color: const Color(0xFFFF2D55), width: 1.5) : null,
+        boxShadow: isFavorite ? [BoxShadow(color: const Color(0xFFFF2D55).withValues(alpha: 0.2), blurRadius: 10)] : null),
       child: Row(children: [
         Container(width: 48, height: 48,
-          decoration: BoxDecoration(color: const Color(0xFFFFE5EC), borderRadius: BorderRadius.circular(14)),
-          child: Center(child: Text(initial, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFFFF2D55))))),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: isFavorite ? [const Color(0xFFFFE5EC), const Color(0xFFFFC0CB)] : [const Color(0xFFF2F2F7), const Color(0xFFE5E5EA)]),
+            shape: BoxShape.circle),
+          child: Center(child: Text(initial,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800,
+              color: isFavorite ? const Color(0xFFFF2D55) : const Color(0xFF8E8E93))))),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          Text(name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
+            color: isFavorite ? const Color(0xFFFF2D55) : null)),
           if (phone.isNotEmpty) const SizedBox(height: 2),
-          if (phone.isNotEmpty) InkWell(onTap: onCall, child: Text(phone,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF007AFF)))),
+          if (phone.isNotEmpty) Text(phone,
+            style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
         ])),
-        IconButton(onPressed: onCall, tooltip: 'Позвонить', icon: const Icon(Icons.call, color: Color(0xFF007AFF))),
-        IconButton(onPressed: onAddBooking, tooltip: 'Создать запись',
-          icon: const Icon(Icons.event_note, color: Color(0xFFFF2D55))),
+        IconButton(onPressed: onCall, icon: const Icon(Icons.call, color: Color(0xFF007AFF))),
+        IconButton(
+          onPressed: onToggleFavorite,
+          icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border,
+            color: isFavorite ? const Color(0xFFFF2D55) : const Color(0xFF8E8E93))),
       ]));
   }
 }
@@ -1049,7 +1536,10 @@ class _ScheduleTile extends StatelessWidget {
       child: ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), onTap: onTap,
         leading: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: isArchive ? const Color(0xFF8E8E93).withValues(alpha: 0.15) : const Color(0xFFFFE5EC),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: isArchive ? [const Color(0xFF8E8E93).withValues(alpha: 0.15), const Color(0xFF8E8E93).withValues(alpha: 0.1)]
+                  : [const Color(0xFFFFE5EC), const Color(0xFFFFC0CB)]),
             borderRadius: BorderRadius.circular(12)),
           child: Text(isArchive ? DateFormat('dd.MM').format(item.dateTime) : timeStr,
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: isArchive ? const Color(0xFF8E8E93) : const Color(0xFFFF2D55)))),
@@ -1093,7 +1583,10 @@ class _ClientCard extends StatelessWidget {
         child: Row(children: [
           Stack(children: [
             Container(width: 48, height: 48,
-              decoration: BoxDecoration(color: client.isBlocked ? const Color(0xFF8E8E93).withValues(alpha: 0.18) : const Color(0xFFFFE5EC),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: client.isBlocked ? [const Color(0xFF8E8E93).withValues(alpha: 0.18), const Color(0xFF8E8E93).withValues(alpha: 0.1)]
+                      : [const Color(0xFFFFE5EC), const Color(0xFFFFC0CB)]),
                 borderRadius: BorderRadius.circular(14)),
               child: Center(child: Text(client.displayName.isNotEmpty ? client.displayName[0].toUpperCase() : 'К',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800,
@@ -1313,7 +1806,6 @@ class _ClientMenuSheet extends StatelessWidget {
       ]));
   }
 }
-
 class _DossierEditorSheet extends StatefulWidget {
   final String phoneKey;
   final String name;
@@ -1449,11 +1941,11 @@ class _InstructionsSheet extends StatelessWidget {
         Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _block('📅 Записи', 'Кнопка «+ Запись» — ручное создание. Нажатие на запись открывает меню: описание, «Клиент не пришёл», «Удалить в архив». Тап по синему номеру копирует его и открывает стандартный набор.'),
           _block('👥 Клиенты', 'Вкладка делится на три части: «История» — клиенты из записей, «Досье» — подробные карточки с формулой ногтей и тегами, «Контакты» — синхронизация с телефонной книгой. Поиск работает по имени и номеру.'),
-          _block('📞 Контакты', 'При первом входе приложение запросит доступ к контактам. Если разрешишь — увидишь всех людей из телефонной книги с возможностью позвонить или сразу создать запись. Если отказал — доступ можно включить в настройках телефона.'),
+          _block('📞 Контакты', 'При первом входе в «Контакты» приложение запросит доступ к телефонной книге. Если разрешишь — увидишь всех людей с возможностью позвонить или сразу создать запись. Сердечко справа добавляет контакт в избранное (показывается вверху списка). Если отказал — нажми «Открыть настройки» и включи разрешение вручную.'),
           _block('⏰ Будильник', 'Включи тумблер у записи и выбери: за 20/30 минут, за час, в момент или своё время. Сигнал сработает, даже если приложение свёрнуто.'),
           _block('📖 Досье', 'Формула ногтей, заметки, предпочтения, теги. Поиск ищет по имени, формуле, тегам и процедурам прошлых визитов.'),
           _block('🚫 Блок', 'Чёрный список. Клиент остаётся в истории, но попадает отдельным списком.'),
-          _block('💰 Кошелёк', 'Чистая прибыль считается автоматически при завершении записи. Ручная правка — по паролю ****.'),
+          _block('💰 Кошелёк', 'Чистая прибыль считается автоматически при завершении записи. Ручная правка защищена личным паролем — при первом редактировании ты придумываешь свой пароль, и только он открывает доступ к изменению суммы.'),
           _block('🗄 Архив', 'Все выполненные и удалённые записи. «Клиент не пришёл» не учитывается в деньгах.'),
           _block('⚙️ Тема', 'Солнышко/луна в шапке переключают тему мгновенно и сохраняются.'),
         ]))),
