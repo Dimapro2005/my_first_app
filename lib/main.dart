@@ -662,7 +662,20 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         subtitle: 'Синхронизация с телефонной книгой для быстрого поиска клиентов'),
       const SizedBox(height: 10),
       if (_contactsPermissionDenied) ...[
-        const _EmptyCard(text: 'Доступ к контактам запрещён.\nРазреши в настройках телефона: Настройки → Приложения → Блокнот мастера → Разрешения → Контакты.'),
+        const _EmptyCard(text: 'Доступ к контактам запрещён.\nРазреши в настройках, чтобы видеть телефонную книгу.'),
+        const SizedBox(height: 12),
+        Center(
+          child: FilledButton.icon(
+            onPressed: () async {
+              await openAppSettings();
+              await Future.delayed(const Duration(seconds: 1));
+              if (mounted) setState(() { _contactsPermissionDenied = false; _contactsLoaded = false; });
+              _loadContacts();
+            },
+            icon: const Icon(Icons.settings),
+            label: const Text('Открыть настройки'),
+          ),
+        ),
       ] else if (!_contactsLoaded) ...[
         const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
       ] else if (_phoneContacts.isEmpty) ...[
