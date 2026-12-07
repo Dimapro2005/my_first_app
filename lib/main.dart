@@ -667,7 +667,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         Center(
           child: FilledButton.icon(
             onPressed: () async {
-              await openAppSettings();
+              await FlutterContacts.openExternalSettings();
               await Future.delayed(const Duration(seconds: 1));
               if (mounted) setState(() { _contactsPermissionDenied = false; _contactsLoaded = false; });
               _loadContacts();
