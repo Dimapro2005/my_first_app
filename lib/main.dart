@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
@@ -667,7 +668,11 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         Center(
           child: FilledButton.icon(
             onPressed: () async {
-              await FlutterContacts.openExternalSettings();
+              if (Platform.isAndroid) {
+  await launchUrl(Uri.parse('intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:manicure_app;end'));
+} else if (Platform.isIOS) {
+  await launchUrl(Uri.parse('app-settings:'));
+}
               await Future.delayed(const Duration(seconds: 1));
               if (mounted) setState(() { _contactsPermissionDenied = false; _contactsLoaded = false; });
               _loadContacts();
