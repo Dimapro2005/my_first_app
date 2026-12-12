@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 import '../main.dart';
 import '../models/models.dart';
 import '../services/services.dart';
 import '../widgets/widgets.dart';
-import 'ai_chat.dart';
 
 class MasterHomeScreen extends StatefulWidget {
   const MasterHomeScreen({super.key});
@@ -15,6 +16,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
   int _tab = 0;
   int _sub = 0;
   String _dq = '';
+  String _cq = '';
   bool _loading = true;
   List<BookingItem> _bookings = [];
   double _wallet = 0.0;
@@ -22,13 +24,54 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
   AppSettings _settings = const AppSettings();
   Set<String> _blocked = {};
   Map<String, ClientDossier> _dossiers = {};
+  List<Contact> _phoneContacts = [];
+  Set<String> _favorites = {};
+  bool _contactsLoaded = false;
+  bool _contactsDenied = false;
+  String? _contactsError;
 
   @override
   void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); _sync(initial: true); }
   @override
   void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) _sync(initial: false); }
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) {
+      _sync(initial: false);
+      if (_contactsDenied || !_contactsLoaded) _loadContacts();
+    }
+  }
+
+  Future<void> _loadContacts() async {
+    if (_contactsLoaded) return;
+    if (mounted) setState(() { _contactsError = null; });
+    try {
+      final status = await Permission.contacts.request();
+      if (!status.isGranted) {
+        if (mounted) setState(() { _contactsDenied = true; _contactsLoaded = false; });
+        return;
+      }
+      final contacts = await FlutterContacts.getContacts(withProperties: true, withPhoto: false);
+      final favorites = await AppStorage.loadFavoriteContacts();
+      if (mounted) setState(() {
+        _phoneContacts = contacts; _favorites = favorites;
+        _contactsLoaded = true; _contactsDenied = false; _contactsError = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _contactsError = e.toString(); _contactsLoaded = false; });
+    }
+  }
+
+  Future<void> _toggleFavorite(String id) async {
+    final next = Set<String>.from(_favorites);
+    if (next.contains(id)) next.remove(id); else next.add(id);
+    await AppStorage.saveFavoriteContacts(next);
+    if (mounted) setState(() => _favorites = next);
+  }
+
+  Future<void> _openSettings() async {
+    await openAppSettings();
+  }
 
   Future<void> _sync({required bool initial}) async {
     final list = await AppStorage.loadBookings();
@@ -238,7 +281,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
     final np = [..._wHist, WalletPoint(time: DateTime.now(), balance: r, label: 'Ручная правка')];
     final t = np.length > 60 ? np.sublist(np.length - 60) : np;
     await AppStorage.saveWalletHistory(t);
-    if (!mounted) return; setState(() { _wallet = r; _wHist = t; });
+    if (!mounted) return; setState(() => _wallet = r; _wHist = t);
   }
 
   Future<void> _settings() async {
@@ -250,6 +293,96 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
     await AppStorage.saveSettings(u);
     ManicureNotebookApp.of(context)?.setDarkMode(u.darkMode);
     if (!mounted) return; setState(() => _settings = u);
+  }
+
+  List<Contact> _sortedContacts() {
+    var f = _phoneContacts.where((c) {
+      if (_cq.trim().isEmpty) return true;
+      final q = _cq.toLowerCase();
+      return (c.displayName ?? '').toLowerCase().contains(q) || c.phones.any((p) => p.number.contains(q));
+    }).toList();
+    f.sort((a, b) {
+      final af = _favorites.contains(a.id), bf = _favorites.contains(b.id);
+      if (af && !bf) return -1; if (!af && bf) return 1;
+      return (a.displayName ?? '').compareTo(b.displayName ?? '');
+    });
+    return f;
+  }
+
+  Widget _contactsTab() {
+    if (!_contactsLoaded && !_contactsDenied && _contactsError == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadContacts());
+    }
+    return Column(key: const ValueKey('tab_contacts'), children: [
+      const SectionTitle(title: 'Контакты', subtitle: 'Синхронизация с телефонной книгой'),
+      const SizedBox(height: 10),
+      if (_contactsDenied) ...[
+        const EmptyCard(text: 'Доступ к контактам не получен.\nНажми «Открыть настройки» и включи разрешение вручную.'),
+        const SizedBox(height: 12),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          FilledButton.icon(onPressed: () => _loadContacts(), icon: const Icon(Icons.refresh, size: 18), label: const Text('Запросить снова'),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white)),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(onPressed: _openSettings, icon: const Icon(Icons.settings, size: 18), label: const Text('Настройки')),
+        ]),
+      ] else if (_contactsError != null) ...[
+        EmptyCard(text: 'Ошибка загрузки:\n$_contactsError'),
+        const SizedBox(height: 12),
+        Center(child: FilledButton.icon(onPressed: () => _loadContacts(), icon: const Icon(Icons.refresh, size: 18), label: const Text('Повторить'),
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white))),
+      ] else if (!_contactsLoaded) ...[
+        const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
+      ] else if (_phoneContacts.isEmpty) ...[
+        const EmptyCard(text: 'Телефонная книга пуста.'),
+        const SizedBox(height: 12),
+        Center(child: OutlinedButton.icon(onPressed: () => _loadContacts(), icon: const Icon(Icons.refresh, size: 18), label: const Text('Обновить'))),
+      ] else ...[
+        Row(children: [
+          Expanded(child: TextField(onChanged: (v) => setState(() => _cq = v),
+            decoration: InputDecoration(hintText: 'Поиск…', prefixIcon: const Icon(Icons.search), filled: true,
+              fillColor: Theme.of(context).colorScheme.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))),
+          const SizedBox(width: 8),
+          IconButton(onPressed: () => _loadContacts(), icon: const Icon(Icons.refresh, color: Color(0xFFFF2D55))),
+        ]),
+        const SizedBox(height: 12),
+        ..._sortedContacts().take(200).map((c) => ContactCard(contact: c, isFavorite: _favorites.contains(c.id),
+          onToggleFavorite: () => _toggleFavorite(c.id),
+          onCall: () => PhoneHelper.dial(context, c.phones.isNotEmpty ? c.phones.first.number : ''),
+          onAddBooking: () => createBooking(preset: BookingItem(id: '', dateTime: DateTime.now().add(const Duration(hours: 1)),
+            clientName: c.displayName ?? 'Клиент', phone: c.phones.isNotEmpty ? c.phones.first.number : '', fullPrice: 0, masterAmount: 0)))),
+      ],
+    ]);
+  }
+
+  Widget _clientsTab(List<ClientProfile> ac) {
+    final dossiers = _dossiers.values.toList()..sort((a, b) => b.name.compareTo(a.name));
+    final fd = _dq.trim().isEmpty ? dossiers : dossiers.where((d) {
+      final q = _dq.toLowerCase();
+      final v = _bookings.where((b) => normalizePhoneKey(b.phone) == d.phoneKey).map((b) => '${b.treatmentNote} ${b.clientName}').join(' ').toLowerCase();
+      return '${d.name} ${d.formula} ${d.notes} ${d.preferences} ${d.tags.join(' ')} $v'.toLowerCase().contains(q);
+    }).toList();
+    return Column(key: const ValueKey('t2'), children: [
+      const SectionTitle(title: 'Клиенты', subtitle: 'История, досье и контакты'),
+      const SizedBox(height: 10),
+      SegmentedButton<int>(segments: const [
+        ButtonSegment(value: 0, label: Text('История', style: TextStyle(fontSize: 12))),
+        ButtonSegment(value: 1, label: Text('Досье', style: TextStyle(fontSize: 12))),
+        ButtonSegment(value: 2, label: Text('Контакты', style: TextStyle(fontSize: 12))),
+      ], selected: {_sub}, onSelectionChanged: (s) => setState(() { _sub = s.first; _dq = ''; _cq = ''; })),
+      const SizedBox(height: 12),
+      if (_sub == 0) ...[
+        if (ac.isEmpty) const EmptyCard(text: 'Нет клиентов с номером.')
+        else ...ac.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ClientCard(client: e.value, onOpen: () => _openMenu(e.value), onCall: () => PhoneHelper.dial(context, e.value.phone)))),
+      ] else if (_sub == 1) ...[
+        TextField(onChanged: (v) => setState(() => _dq = v),
+          decoration: InputDecoration(hintText: 'Поиск по досье…', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Theme.of(context).colorScheme.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+        const SizedBox(height: 12),
+        if (fd.isEmpty) const EmptyCard(text: 'Досье пока нет.')
+        else ...fd.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: DossierCard(dossier: e.value,
+          visits: _bookings.where((b) => normalizePhoneKey(b.phone) == e.value.phoneKey).toList(),
+          onTap: () => _openDossier(ClientProfile(phoneKey: e.value.phoneKey, displayName: e.value.name, phone: e.value.phone, visitsCount: 0, totalEarned: 0, lastVisit: DateTime.now(), lastNote: '', isBlocked: false), existing: e.value)))),
+      ] else _contactsTab(),
+    ]);
   }
 
   @override
@@ -280,7 +413,6 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
           NavigationDestination(icon: const Icon(Icons.event_note_outlined), selectedIcon: const Icon(Icons.event_note, color: Color(0xFFFF2D55)), label: 'Записи (${up.length})'),
           const NavigationDestination(icon: Icon(Icons.alarm_outlined), selectedIcon: Icon(Icons.alarm, color: Color(0xFFFF2D55)), label: 'Будильник'),
           NavigationDestination(icon: const Icon(Icons.contacts_outlined), selectedIcon: const Icon(Icons.contacts, color: Color(0xFFFF2D55)), label: 'Клиенты (${ac.length})'),
-          const NavigationDestination(icon: Icon(Icons.smart_toy_outlined), selectedIcon: Icon(Icons.smart_toy, color: Color(0xFFFF2D55)), label: 'ИИ'),
           NavigationDestination(icon: const Icon(Icons.block_outlined), selectedIcon: const Icon(Icons.block, color: Color(0xFFFF2D55)), label: 'Блок (${bl.length})'),
           const NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet, color: Color(0xFFFF2D55)), label: 'Кошелёк'),
           NavigationDestination(icon: const Icon(Icons.history_outlined), selectedIcon: const Icon(Icons.history, color: Color(0xFFFF2D55)), label: 'Архив (${ar.length})'),
@@ -289,18 +421,17 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 120), children: [
           AnimatedSwitcher(duration: const Duration(milliseconds: 350), switchInCurve: Curves.easeOutCubic,
             transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0.1, 0), end: Offset.zero).animate(a), child: c)),
-            child: _build(up, ar, ac, cc)),
+            child: _build(up, ar, ac, bl, cc)),
         ]))),
     );
   }
 
-  Widget _build(List<BookingItem> up, List<BookingItem> ar, List<ClientProfile> ac, int cc) {
-    final bl = _clients(_bookings, blocked: true);
+  Widget _build(List<BookingItem> up, List<BookingItem> ar, List<ClientProfile> ac, List<ClientProfile> bl, int cc) {
     switch (_tab) {
       case 0: return Column(key: const ValueKey('t0'), children: [
         const SectionTitle(title: 'Предстоящие записи', subtitle: 'Нажми для подробностей'),
         const SizedBox(height: 10),
-        if (up.isEmpty) const EmptyCard(text: 'Нет предстоящих записей.\nНажми «+ Запись» или используй ИИ-помощник.')
+        if (up.isEmpty) const EmptyCard(text: 'Нет предстоящих записей.\nНажми «+ Запись».')
         else ...up.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ScheduleTile(item: e.value, onTap: () => _openDetails(e.value), onPhoneTap: () => PhoneHelper.dial(context, e.value.phone)))),
       ]);
       case 1: return Column(key: const ValueKey('t1'), children: [
@@ -313,54 +444,23 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
           onPick: () => _pickCustom(b))); }),
       ]);
       case 2: return _clientsTab(ac);
-      case 3: return AiChatScreen(key: const ValueKey('t3'), onSave: (b) => createBooking(preset: b), masterFactor: _settings.masterFactor);
-      case 4: return Column(key: const ValueKey('t4'), children: [
+      case 3: return Column(key: const ValueKey('t3'), children: [
         const SectionTitle(title: 'Чёрный список', subtitle: 'Заблокированные клиенты'),
         const SizedBox(height: 10),
         if (bl.isEmpty) const EmptyCard(text: 'Чёрный список пуст.')
         else ...bl.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ClientCard(client: e.value, onOpen: () => _openMenu(e.value), onCall: () => PhoneHelper.dial(context, e.value.phone)))),
       ]);
-      case 5: return Column(key: const ValueKey('t5'), children: [
+      case 4: return Column(key: const ValueKey('t4'), children: [
         const SectionTitle(title: 'Кошелёк', subtitle: 'Чистая прибыль мастера'),
         const SizedBox(height: 10),
         AnimatedEntry(index: 0, child: WalletCard(balance: _wallet, salonPercent: _settings.salonPercent, completedVisits: cc, history: _wHist, onEdit: _editWallet)),
       ]);
-      default: return Column(key: const ValueKey('t6'), children: [
+      default: return Column(key: const ValueKey('t5'), children: [
         const SectionTitle(title: 'Архив', subtitle: 'Выполненные и удалённые записи'),
         const SizedBox(height: 10),
         if (ar.isEmpty) const EmptyCard(text: 'Архив пуст.')
         else ...ar.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ScheduleTile(item: e.value, isArchive: true, onTap: () => _openDetails(e.value), onPhoneTap: () => PhoneHelper.dial(context, e.value.phone)))),
       ]);
     }
-  }
-
-  Widget _clientsTab(List<ClientProfile> ac) {
-    final dossiers = _dossiers.values.toList()..sort((a, b) => b.name.compareTo(a.name));
-    final fd = _dq.trim().isEmpty ? dossiers : dossiers.where((d) {
-      final q = _dq.toLowerCase();
-      final v = _bookings.where((b) => normalizePhoneKey(b.phone) == d.phoneKey).map((b) => '${b.treatmentNote} ${b.clientName}').join(' ').toLowerCase();
-      return '${d.name} ${d.formula} ${d.notes} ${d.preferences} ${d.tags.join(' ')} $v'.toLowerCase().contains(q);
-    }).toList();
-    return Column(key: const ValueKey('t2'), children: [
-      const SectionTitle(title: 'Клиенты', subtitle: 'История и досье'),
-      const SizedBox(height: 10),
-      SegmentedButton<int>(segments: const [
-        ButtonSegment(value: 0, label: Text('История', style: TextStyle(fontSize: 12))),
-        ButtonSegment(value: 1, label: Text('Досье', style: TextStyle(fontSize: 12))),
-      ], selected: {_sub}, onSelectionChanged: (s) => setState(() { _sub = s.first; _dq = ''; })),
-      const SizedBox(height: 12),
-      if (_sub == 0) ...[
-        if (ac.isEmpty) const EmptyCard(text: 'Нет клиентов с номером.\nУкажи номер при записи.')
-        else ...ac.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ClientCard(client: e.value, onOpen: () => _openMenu(e.value), onCall: () => PhoneHelper.dial(context, e.value.phone)))),
-      ] else ...[
-        TextField(onChanged: (v) => setState(() => _dq = v),
-          decoration: InputDecoration(hintText: 'Поиск по досье…', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Theme.of(context).colorScheme.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
-        const SizedBox(height: 12),
-        if (fd.isEmpty) const EmptyCard(text: 'Досье пока нет.\nОткрой клиента из «Истории» → «Перевести в досье».')
-        else ...fd.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: DossierCard(dossier: e.value,
-          visits: _bookings.where((b) => normalizePhoneKey(b.phone) == e.value.phoneKey).toList(),
-          onTap: () => _openDossier(ClientProfile(phoneKey: e.value.phoneKey, displayName: e.value.name, phone: e.value.phone, visitsCount: 0, totalEarned: 0, lastVisit: DateTime.now(), lastNote: '', isBlocked: false), existing: e.value)))),
-      ],
-    ]);
   }
 }
