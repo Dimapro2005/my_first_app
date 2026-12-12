@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:intl/intl.dart';
+import '../main.dart';
 import '../models/models.dart';
 import '../services/services.dart';
 
@@ -264,7 +264,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
           const Text('Инструкция', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
           Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _b('📅 Записи', 'Кнопка «+ Запись» — ручное создание. Нажатие на запись открывает подробности.'),
-            _b('🤖 ИИ-помощник', 'Вставь переписку с клиентом или скриншот — ИИ вытащит имя, дату, время, процедуру и цену. Работает офлайн.'),
+            _b('🤖 ИИ-помощник', 'Вкладка «ИИ». Вставь переписку с клиентом — ИИ вытащит имя, дату, время, процедуру и цену. Работает офлайн, без интернета.'),
             _b('👥 Клиенты', 'История из записей и досье клиентов с формулой ногтей.'),
             _b('⏰ Будильник', 'Включи тумблер у записи. Сигнал сработает даже если приложение свёрнуто.'),
             _b('💰 Кошелёк', 'Чистая прибыль считается автоматически. Ручная правка защищена личным паролем.'),
