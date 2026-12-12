@@ -1,7 +1,7 @@
 name: manicure_app
-description: Блокнот мастера маникюра с офлайн ИИ-помощником.
+description: Блокнот мастера маникюра.
 publish_to: 'none'
-version: 3.0.0+5
+version: 4.0.0+6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -15,6 +15,7 @@ dependencies:
   timezone: ^0.9.4
   url_launcher: ^6.3.1
   flutter_contacts: ^1.1.9+2
+  permission_handler: ^11.3.1
 
 dev_dependencies:
   flutter_test:
