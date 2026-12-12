@@ -34,19 +34,6 @@ if "isMinifyEnabled" not in s:
     s = s.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false", 1)
 p.write_text(s, encoding="utf-8")
 PY
-elif [ -f "android/app/build.gradle" ]; then
-  python3 - <<'PY'
-from pathlib import Path
-p = Path("android/app/build.gradle")
-s = p.read_text(encoding="utf-8")
-if "coreLibraryDesugaringEnabled" not in s:
-    s = s.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
-if "coreLibraryDesugaring " not in s:
-    s += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
-if "minifyEnabled" not in s:
-    s = s.replace("release {", "release {\n            minifyEnabled false\n            shrinkResources false", 1)
-p.write_text(s, encoding="utf-8")
-PY
 fi
 
 python3 - <<'PY'
