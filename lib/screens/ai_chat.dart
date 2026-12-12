@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../ai/engine.dart';
-import '../ai/ocr.dart';
 
 class _Msg {
   final String text;
@@ -28,7 +27,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   @override
   void initState() {
     super.initState();
-    _msgs.add(_Msg('Привет! Я офлайн-помощник. Кинь переписку с клиентом или скриншот — соберу запись. Нажми «Как это работает?» если что.'));
+    _msgs.add(_Msg('Привет! Я офлайн-помощник. Кинь переписку с клиентом — соберу запись. Нажми «Как это работает?» если что.'));
   }
 
   @override
@@ -59,33 +58,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
       _add(_Msg(saved ? '✅ Запись создана! Чат очищен, как ты и хотел. Кидай следующую переписку.' : 'Окно закрылось без сохранения. Данные остались — скажи «сохранить» ещё раз или «отмена».'));
     }
     if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _photo() async {
-    if (_busy) return;
-    final files = await ScreenshotReader.pick();
-    if (files.isEmpty) return;
-    setState(() => _busy = true);
-    _add(_Msg('📷 Читаю ${files.length} скриншот(ов)…', user: true));
-    final text = await ScreenshotReader.read(files, (d, t) {
-      if (mounted) setState(() {});
-    });
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (text.isEmpty) {
-      _add(_Msg('Не нашёл текста на скриншотах. Попробуй более чёткие фото или вставь текст вручную.'));
-      return;
-    }
-    _add(_Msg('📷 Текст со скриншота:\n$text', user: true));
-    final reply = _engine.feed(text);
-    _add(_Msg(reply.text));
-    if (reply.save) {
-      final saved = await widget.onSave(_engine.draft(widget.masterFactor));
-      if (!mounted) return;
-      _engine.reset();
-      setState(() => _msgs.clear());
-      _add(_Msg(saved ? '✅ Запись создана! Чат очищен.' : 'Не сохранено. Скажи «сохранить» или «отмена».'));
-    }
   }
 
   Future<void> _paste() async {
@@ -142,7 +114,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
           filled: true, fillColor: Theme.of(context).colorScheme.surface)),
       const SizedBox(height: 10),
       Row(children: [
-        IconButton(onPressed: _photo, tooltip: 'Скриншоты (до 10)', icon: const Icon(Icons.photo_library_outlined, color: Color(0xFF5E5CE6))),
         IconButton(onPressed: _paste, tooltip: 'Вставить', icon: const Icon(Icons.content_paste, color: Color(0xFF5E5CE6))),
         Expanded(child: FilledButton.icon(
           onPressed: _busy ? null : () => _send(),
