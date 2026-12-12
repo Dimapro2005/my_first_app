@@ -250,8 +250,7 @@ class GeminiService {
     ),
   );
 
-  static const String _systemPrompt = '''Ты — помощник мастера маникюра. Тебе дают текст переписки с клиентом (из Instagram, Telegram, WhatsApp или SMS).
-
+  static final String _systemPrompt = '''Ты — помощник мастера маникюра. Тебе дают текст переписки с клиентом (из Instagram, Telegram, WhatsApp или SMS).
 Твоя задача — вытащить из текста данные для записи и ответить ТОЛЬКО валидным JSON без markdown-обёртки.
 
 Формат ответа:
@@ -267,7 +266,7 @@ class GeminiService {
 
 Правила:
 - Если поле не найдено в тексте — ставь null
-- Дату вычисляй относительно сегодняшнего дня: сегодня = ${DateFormat('yyyy-MM-dd').format(DateTime.now())}
+- Дату вычисляй относительно сегодняшнего дня. Определяй дату по контексту переписки.
 - "завтра" = +1 день, "послезавтра" = +2 дня
 - Дни недели вычисляй относительно сегодня
 - "вечер" = 18:00, "утро" = 10:00, "днём" = 14:00
@@ -1057,7 +1056,7 @@ class _AiChatScreenState extends State<_AiChatScreen> {
       SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy ? null : _send,
         icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.auto_awesome),
         label: Text(_busy ? 'ИИ думает...' : 'Создать запись'),
-        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF5E5CE6), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF5E5CE6), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
       if (_result != null) ...[const SizedBox(height: 12),
         Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(
           color: _success ? const Color(0xFF34C759).withValues(alpha: 0.1) : const Color(0xFFFF2D55).withValues(alpha: 0.1),
