@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:intl/intl.dart';
 import '../main.dart';
 import '../models/models.dart';
@@ -77,6 +78,28 @@ class ClientCard extends StatelessWidget {
         const SizedBox(height: 2), InkWell(onTap: onCall, child: Text(client.phone, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF007AFF)))),
         const SizedBox(height: 2), Text('Визитов: ${client.visitsCount} • ${client.totalEarned.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11, color: Color(0xFF8E8E93)))])),
       IconButton(onPressed: onCall, icon: const Icon(Icons.call, size: 20, color: Color(0xFF007AFF)))])));
+}
+
+class ContactCard extends StatelessWidget {
+  final Contact contact; final bool isFavorite; final VoidCallback onToggleFavorite, onCall, onAddBooking;
+  const ContactCard({super.key, required this.contact, required this.isFavorite, required this.onToggleFavorite, required this.onCall, required this.onAddBooking});
+  @override Widget build(BuildContext context) {
+    final name = contact.displayName ?? 'Без имени';
+    final phone = contact.phones.isNotEmpty ? contact.phones.first.number : '';
+    return Container(margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(16),
+        border: isFavorite ? Border.all(color: const Color(0xFFFF2D55), width: 1.5) : null),
+      child: Row(children: [
+        Container(width: 42, height: 42, decoration: BoxDecoration(gradient: LinearGradient(colors: isFavorite ? [const Color(0xFFFFE5EC), const Color(0xFFFFC0CB)] : [const Color(0xFFF2F2F7), const Color(0xFFE5E5EA)]), shape: BoxShape.circle),
+          child: Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: isFavorite ? const Color(0xFFFF2D55) : const Color(0xFF8E8E93))))),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: isFavorite ? const Color(0xFFFF2D55) : null)),
+          if (phone.isNotEmpty) Text(phone, style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)))])),
+        IconButton(onPressed: onCall, icon: const Icon(Icons.call, size: 20, color: Color(0xFF007AFF))),
+        IconButton(onPressed: onToggleFavorite, icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border, color: isFavorite ? const Color(0xFFFF2D55) : const Color(0xFF8E8E93), size: 22)),
+      ]));
+  }
 }
 
 class DossierCard extends StatelessWidget {
@@ -264,8 +287,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
           const Text('Инструкция', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
           Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _b('📅 Записи', 'Кнопка «+ Запись» — ручное создание. Нажатие на запись открывает подробности.'),
-            _b('🤖 ИИ-помощник', 'Вкладка «ИИ». Вставь переписку с клиентом — ИИ вытащит имя, дату, время, процедуру и цену. Работает офлайн, без интернета.'),
-            _b('👥 Клиенты', 'История из записей и досье клиентов с формулой ногтей.'),
+            _b('👥 Клиенты', 'История из записей, досье и контакты из телефонной книги.'),
             _b('⏰ Будильник', 'Включи тумблер у записи. Сигнал сработает даже если приложение свёрнуто.'),
             _b('💰 Кошелёк', 'Чистая прибыль считается автоматически. Ручная правка защищена личным паролем.'),
             _b('🚫 Блок', 'Чёрный список. Клиент остаётся в истории, но отдельно.'),
