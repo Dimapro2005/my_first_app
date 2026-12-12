@@ -15,7 +15,6 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
   int _tab = 0;
   int _sub = 0;
   String _dq = '';
-  String _cq = '';
   bool _loading = true;
   List<BookingItem> _bookings = [];
   double _wallet = 0.0;
@@ -290,12 +289,12 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 120), children: [
           AnimatedSwitcher(duration: const Duration(milliseconds: 350), switchInCurve: Curves.easeOutCubic,
             transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0.1, 0), end: Offset.zero).animate(a), child: c)),
-            child: _build(up, ar, ac, bl, cc)),
+            child: _build(up, ar, ac, cc)),
         ]))),
     );
   }
 
-  Widget _build(List<BookingItem> up, List<BookingItem> ar, List<ClientProfile> ac, List<BookingItem> _unused, int cc) {
+  Widget _build(List<BookingItem> up, List<BookingItem> ar, List<ClientProfile> ac, int cc) {
     final bl = _clients(_bookings, blocked: true);
     switch (_tab) {
       case 0: return Column(key: const ValueKey('t0'), children: [
@@ -343,27 +342,24 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
       return '${d.name} ${d.formula} ${d.notes} ${d.preferences} ${d.tags.join(' ')} $v'.toLowerCase().contains(q);
     }).toList();
     return Column(key: const ValueKey('t2'), children: [
-      const SectionTitle(title: 'Клиенты', subtitle: 'История, досье и контакты'),
+      const SectionTitle(title: 'Клиенты', subtitle: 'История и досье'),
       const SizedBox(height: 10),
       SegmentedButton<int>(segments: const [
         ButtonSegment(value: 0, label: Text('История', style: TextStyle(fontSize: 12))),
         ButtonSegment(value: 1, label: Text('Досье', style: TextStyle(fontSize: 12))),
-        ButtonSegment(value: 2, label: Text('Контакты', style: TextStyle(fontSize: 12))),
-      ], selected: {_sub}, onSelectionChanged: (s) => setState(() { _sub = s.first; _dq = ''; _cq = ''; })),
+      ], selected: {_sub}, onSelectionChanged: (s) => setState(() { _sub = s.first; _dq = ''; })),
       const SizedBox(height: 12),
       if (_sub == 0) ...[
-        if (ac.isEmpty) const EmptyCard(text: 'Нет клиентов с номером.')
+        if (ac.isEmpty) const EmptyCard(text: 'Нет клиентов с номером.\nУкажи номер при записи.')
         else ...ac.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: ClientCard(client: e.value, onOpen: () => _openMenu(e.value), onCall: () => PhoneHelper.dial(context, e.value.phone)))),
-      ] else if (_sub == 1) ...[
+      ] else ...[
         TextField(onChanged: (v) => setState(() => _dq = v),
           decoration: InputDecoration(hintText: 'Поиск по досье…', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Theme.of(context).colorScheme.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
         const SizedBox(height: 12),
-        if (fd.isEmpty) const EmptyCard(text: 'Досье пока нет.')
+        if (fd.isEmpty) const EmptyCard(text: 'Досье пока нет.\nОткрой клиента из «Истории» → «Перевести в досье».')
         else ...fd.asMap().entries.map((e) => AnimatedEntry(index: e.key, child: DossierCard(dossier: e.value,
           visits: _bookings.where((b) => normalizePhoneKey(b.phone) == e.value.phoneKey).toList(),
           onTap: () => _openDossier(ClientProfile(phoneKey: e.value.phoneKey, displayName: e.value.name, phone: e.value.phone, visitsCount: 0, totalEarned: 0, lastVisit: DateTime.now(), lastNote: '', isBlocked: false), existing: e.value)))),
-      ] else ...[
-        const EmptyCard(text: 'Контакты в этом релизе отключены.\nВ следующем обновлении верну офлайн-синхронизацию.'),
       ],
     ]);
   }
