@@ -19,47 +19,7 @@ if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" 
   flutter create --platforms=android --project-name manicure_app .
 fi
 
-# Языковые данные для офлайн OCR (русский + английский), качаются при сборке
-mkdir -p assets/tessdata
-if [ ! -f "assets/tessdata/rus.traineddata" ]; then
-  curl -sL -o assets/tessdata/rus.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/rus.traineddata
-fi
-if [ ! -f "assets/tessdata/eng.traineddata" ]; then
-  curl -sL -o assets/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
-fi
-
 flutter pub get
-
-# Репозиторий jitpack нужен для нативной библиотеки tesseract
-if [ -f "android/settings.gradle.kts" ]; then
-  python3 - <<'PY'
-from pathlib import Path
-p = Path("android/settings.gradle.kts")
-s = p.read_text(encoding="utf-8")
-if "jitpack" not in s:
-    s = s.replace("google()", 'google()\n        maven { url = uri("https://jitpack.io") }', 1)
-    p.write_text(s, encoding="utf-8")
-PY
-fi
-
-# Патч старого OCR-плагина под современный Android Gradle Plugin
-python3 - <<'PY'
-import glob, re
-from pathlib import Path
-for bg in glob.glob(str(Path.home() / ".pub-cache/hosted/pub.dev/flutter_tesseract_ocr-*/android/build.gradle")):
-    p = Path(bg)
-    s = p.read_text(encoding="utf-8")
-    man = p.parent / "src/main/AndroidManifest.xml"
-    pkg = "com.example.flutter_tesseract_ocr"
-    if man.exists():
-        m = re.search(r'package="([^"]+)"', man.read_text(encoding="utf-8"))
-        if m: pkg = m.group(1)
-    if "namespace" not in s:
-        s = s.replace("android {", 'android {\n    namespace "%s"' % pkg, 1)
-    s = re.sub(r"compileSdkVersion \d+", "compileSdkVersion 34", s)
-    s = re.sub(r"compileSdk \d+", "compileSdk 34", s)
-    p.write_text(s, encoding="utf-8")
-PY
 
 if [ -f "android/app/build.gradle.kts" ]; then
   python3 - <<'PY'
