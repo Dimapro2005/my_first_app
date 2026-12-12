@@ -401,7 +401,7 @@ class _MasterHomeScreenState extends State<MasterHomeScreen> with WidgetsBinding
             await AppStorage.saveSettings(n); ManicureNotebookApp.of(context)?.setDarkMode(n.darkMode);
             if (mounted) setState(() => _settings = n);
           }, icon: Icon(_settings.darkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined)),
-          IconButton(tooltip: 'Настройки', onPressed: _settings, icon: const Icon(Icons.settings_outlined)),
+          IconButton(tooltip: 'Настройки', onPressed: _openSettings, icon: const Icon(Icons.settings_outlined)),
         ]),
       floatingActionButton: _tab == 0 ? FloatingActionButton.extended(heroTag: 'add', onPressed: () => createBooking(),
         backgroundColor: const Color(0xFFFF2D55), foregroundColor: Colors.white,
